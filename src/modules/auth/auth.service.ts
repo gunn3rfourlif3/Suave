@@ -252,18 +252,16 @@ export class AuthService {
   // ── Platform-admin "sign in as property" (support impersonation) ──────────
 
   /**
-   * Every agency, for the platform-admin console.
+   * Every property, for the platform-admin console.
    *
-   * The alias is not cosmetic. `platform_agencies()` declares
-   * `RETURNS TABLE(vendor_id uuid, ...)` unquoted, so Postgres folds it to
-   * lowercase and `SELECT *` handed the browser `vendor_id` while this
-   * signature promised `vendorId` — a lie TypeScript cannot catch across a
-   * raw query. Every caller read `undefined`, which is how impersonation and
-   * the onboarding link both ended up posting the string "undefined" as a uuid.
+   * Column names are explicit rather than `SELECT *` so this signature and the
+   * function's quoted RETURNS TABLE columns cannot drift apart unnoticed: in
+   * Locare an unquoted `vendor_id` reached the browser while this promised
+   * `vendorId`, and impersonation posted the string "undefined" as a uuid.
    */
   listAgencies(): Promise<Array<{ vendorId: string; name: string; slug: string; status: string }>> {
     return this.dataSource.query(
-      'SELECT vendor_id AS "vendorId", name, slug, status FROM platform_agencies()',
+      'SELECT "vendorId", name, slug, status FROM platform_agencies()',
     );
   }
 

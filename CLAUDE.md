@@ -69,6 +69,25 @@ change needs a fresh sign-in. Platform-admin rights come from
 layout stays `force-dynamic`; making it static bakes one host's brand into
 every response.
 
+## Database
+
+- One initial migration (`src/common/database/migrations/1763100000000-InitialSchema.ts`)
+  replaces Locare's 57. New tables go in new migrations, each carrying its own
+  RLS policy and `suave_app` grant.
+- `suave_app` is created by that migration, NOBYPASSRLS. Its password is taken
+  from `APP_DATABASE_URL` when the migration runs, so no password lives in code.
+- SECURITY DEFINER functions rely on the migration role bypassing RLS (it is a
+  superuser in the compose stack). Under FORCE RLS a non-superuser owner would
+  see nothing through them — keep that in mind when choosing the production
+  migration role.
+- `ledger_entries` refuses UPDATE, DELETE and TRUNCATE with an error (Locare's
+  rules silently did nothing), and a deferred constraint trigger refuses any
+  transaction whose debits and credits differ at COMMIT. Tests that touch the
+  ledger must roll back (see `test/initial-schema.spec.ts`: one transaction,
+  `SET LOCAL ROLE suave_app`, `SET CONSTRAINTS ALL IMMEDIATE` to fire the check).
+- Seed: `npm run seed` — Kloof House, `owner@demo.test` (vendor_owner) and
+  `frontdesk@demo.test` (front_desk). Idempotent.
+
 ## Local development
 
 Ports: Postgres **5434**, Redis **6381**, API **3100**, web **3101**. App DB

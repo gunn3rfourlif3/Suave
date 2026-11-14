@@ -142,3 +142,17 @@ email colours; `book` instead of the tenant, landlord and rentals host labels).
 `test/platform-admin-rules.spec.ts`, `test/scrub.spec.ts`,
 `test/session-revocation.spec.ts`, `test/signature.spec.ts`,
 `test/tls-host.spec.ts`.
+
+## Day 2 (2026-11-15 plan day, done 2026-11-14) from PMS0.3 @ `16745bf`
+
+- `test/auth-refresh.spec.ts` — adapted: partner case removed (Suave has no
+  partners), plain-session and legacy-token cases added.
+- `src/common/database/migrations/1763100000000-InitialSchema.ts` — written
+  fresh, consolidating the platform parts of PMS0.3's Init, BillingAndAccounts
+  (accounts only), RlsNullSafe, ApiKeys, Branding (public_branding),
+  MembershipStatus, UserGoogleSub, Impersonation, AgencyOnboardingAccess
+  (platform_agency), TlsHostAllowlist, SetCustomDomain, PlatformAdmins and
+  AdminGrantConflicts. Differences: ledger in bigint cents with a one-side check,
+  append-only by raising trigger (not rules), deferred balance check, quoted
+  camelCase on platform_agencies, no partner joins, role created in-migration.
+- `scripts/seed.ts` — new; only the idempotent-upsert pattern follows PMS0.3.
