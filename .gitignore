@@ -1,0 +1,31 @@
+# dependencies
+node_modules/
+
+# build
+dist/
+*.tsbuildinfo
+.next/
+
+# env & secrets
+.env
+.env.*.local
+*.pem
+deploy/.env.prod
+deploy/backups/
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# os / editor
+.DS_Store
+.idea
+.vscode/
+
+# test
+coverage/
+
+# local media in development
+media/
+dev-storage/

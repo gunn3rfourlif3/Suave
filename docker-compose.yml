@@ -1,0 +1,20 @@
+# Local development only. Ports are offset from Locare's (5433/6380) so both
+# stacks can run side by side without either touching the other's data.
+name: suave
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: suave
+      POSTGRES_PASSWORD: suave
+      POSTGRES_DB: suave
+    ports:
+      - "5434:5432"
+    volumes:
+      - suave_pgdata:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6381:6379"
+volumes:
+  suave_pgdata:

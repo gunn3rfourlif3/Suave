@@ -1,0 +1,47 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { ObservabilityModule } from './common/observability/observability.module';
+
+// Infrastructure
+import { DatabaseModule } from './common/database/database.module';
+import { TenancyModule } from './common/tenancy/tenancy.module';
+import { QueueModule } from './common/queue/queue.module';
+
+// Platform core, carried over from Locare (see PLATFORM_SYNC.md)
+import { AuthModule } from './modules/auth/auth.module';
+import { IdentityModule } from './modules/identity/identity.module';
+import { MeModule } from './modules/me/me.module';
+import { BrandingModule } from './modules/branding/branding.module';
+import { HostsModule } from './modules/hosts/hosts.module';
+import { MediaModule } from './modules/media/media.module';
+import { ApiKeysModule } from './modules/api-keys/api-keys.module';
+
+// Swappable integrations
+import { NotificationProvidersModule } from './providers/notification/notification-providers.module';
+import { StorageModule } from './providers/storage/storage.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ObservabilityModule,
+    // 120 requests / minute / IP. Multi-instance production needs Redis storage
+    // here so the limit is shared rather than per instance.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
+    DatabaseModule,
+    QueueModule,
+    TenancyModule,
+    AuthModule,
+    NotificationProvidersModule,
+    StorageModule,
+    IdentityModule,
+    MeModule,
+    BrandingModule,
+    HostsModule,
+    MediaModule,
+    ApiKeysModule,
+  ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+})
+export class AppModule {}
