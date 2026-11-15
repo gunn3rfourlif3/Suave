@@ -172,13 +172,11 @@ export function renderEmail(o: EmailOptions): string {
   const brandEdge = tint(brand, 0.72);
   const wordmark = o.agencyName || 'SUAVE';
   const darkHeader = o.headerStyle ? o.headerStyle === 'ink' : !o.logoUrl;
-  const headerBg = darkHeader ? HEADER_DARK : '#FBF8F3';
   // Flat colour: the brand has no gradients, in the app or in mail.
   const headerStyleCss = darkHeader
     ? `background-color:${HEADER_DARK}`
     : `background-color:#FBF8F3`;
   const headerInk = darkHeader ? '#F2EDE4' : INK;
-  const headerMuted = darkHeader ? '#A9B3AA' : MUTED;
 
   // No uploaded logo → a neutral transparent-PNG mark next to the name, rather
   // than a bare wordmark. The name stays live text on purpose: Gmail and

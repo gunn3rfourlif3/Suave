@@ -18,7 +18,6 @@
     "typeorm": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js -d src/common/database/data-source.ts",
     "migration:run": "npm run typeorm migration:run",
     "migration:revert": "npm run typeorm migration:revert",
-    "migration:generate": "npm run typeorm migration:generate",
     "migration:run:prod": "DATABASE_URL=\"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" typeorm migration:run -d dist/common/database/data-source.js",
     "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts"
   },

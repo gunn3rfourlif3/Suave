@@ -22,6 +22,6 @@ export class Vendor {
   @Column({ name: 'default_currency', default: 'ZAR' }) defaultCurrency: string;
   @Column({ name: 'custom_domain', nullable: true }) customDomain?: string;
 
-  @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
-  @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt: Date;
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' }) updatedAt: Date;
 }

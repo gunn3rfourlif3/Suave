@@ -14,5 +14,5 @@ export class OtpChallenge {
   @Column({ name: 'expires_at', type: 'timestamptz' }) expiresAt: Date;
   @Column({ name: 'consumed_at', type: 'timestamptz', nullable: true }) consumedAt?: Date;
   @Column('int', { default: 0 }) attempts: number;
-  @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt: Date;
 }

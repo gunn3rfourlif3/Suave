@@ -27,7 +27,7 @@ export function normaliseCustomDomain(raw: string | null | undefined, platformDo
   if (!input) return { ok: false, error: 'Enter a domain, or clear the field to remove it.' };
 
   // Strip anything URL-shaped before parsing: scheme, credentials, path, query.
-  let candidate = input
+  const candidate = input
     .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
     .replace(/^[^@/]*@/, '')
     .split(/[/?#]/)[0]

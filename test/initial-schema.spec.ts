@@ -168,6 +168,21 @@ run('initial schema (database)', () => {
       )).toMatch(/ck_ledger_one_side/);
     });
 
+    it("refuses a line that posts to another property's account", async () => {
+      await asOwner();
+      const [{ id: foreign }] = await sql(
+        `INSERT INTO accounts (vendor_id, code, name, type) VALUES ($1, '1000', 'Bank', 'asset') RETURNING id`,
+        [vendorB],
+      );
+      await asApp(vendorA);
+      const [{ t }] = await sql(`SELECT gen_random_uuid() AS t`);
+      // The FK is checked beneath RLS, so only a composite key stops this.
+      expect(await refused(
+        `INSERT INTO ledger_entries (vendor_id, transaction_id, account_id, debit_cents, posted_at) VALUES ($1,$2,$3,100,now())`,
+        [vendorA, t, foreign],
+      )).toMatch(/fk_ledger_account_same_vendor/);
+    });
+
     it('refuses UPDATE and DELETE, even for the owner role', async () => {
       await asOwner();
       expect(await refused(`UPDATE ledger_entries SET memo = 'edited' WHERE vendor_id = $1`, [vendorA])).toMatch(/LEDGER_IMMUTABLE/);

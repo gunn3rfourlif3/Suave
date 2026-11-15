@@ -1,10 +1,6 @@
 import 'reflect-metadata';
-import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
-import * as net from 'node:net';
-import { AppModule } from '../src/app.module';
-import { SessionStore } from '@modules/auth/session-store.service';
+import { bootE2eApp, claims, E2eApp } from './support/e2e-app';
 
 /**
  * OTP sign-in end to end, over HTTP, against the real database:
@@ -15,67 +11,20 @@ import { SessionStore } from '@modules/auth/session-store.service';
  * the SECURITY DEFINER lookup, since the app role cannot read memberships
  * without a vendor context.
  *
- * Sessions use the real Redis when REDIS_URL answers. When it does not, an
- * in-memory SessionStore stands in and the run says so loudly: the database
- * path is still proven, the Redis path is not (session-revocation.spec covers
- * the store's own logic).
+ * Sessions use the real Redis when REDIS_URL answers; see support/e2e-app.ts
+ * for the loud in-memory fallback when it does not.
  */
 const run = process.env.DB_AVAILABLE === '1' ? describe : describe.skip;
 
-function reachable(url: string): Promise<boolean> {
-  const u = new URL(url);
-  return new Promise((resolve) => {
-    const s = net.connect({ host: u.hostname, port: Number(u.port || 6379) });
-    const done = (ok: boolean) => { s.destroy(); resolve(ok); };
-    s.setTimeout(1000);
-    s.once('connect', () => done(true));
-    s.once('timeout', () => done(false));
-    s.once('error', () => done(false));
-  });
-}
-
-/** Just enough of SessionStore for this flow; anything else fails the test. */
-class MemorySessionStore {
-  private readonly live = new Map<string, string>();
-  async create(jti: string, userId: string) { this.live.set(jti, userId); }
-  async exists(jti: string) { return this.live.has(jti); }
-  async touch() { /* no TTLs in memory */ }
-  async revoke(jti: string) { this.live.delete(jti); }
-  async revokeDevice() { /* no devices in this flow */ }
-  onModuleDestroy() { /* nothing to close */ }
-}
-
-const claims = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-
 run('OTP sign-in end to end (database)', () => {
-  let app: INestApplication;
-  let base: string;
+  let e: E2eApp;
   let owner: DataSource;
   let vendorId: string;
   let email: string;
-  const codes: string[] = [];
-
-  const call = async (method: string, path: string, body?: unknown, token?: string) => {
-    const res = await fetch(`${base}/api${path}`, {
-      method,
-      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : undefined };
-  };
+  let codes: string[];
+  const call: E2eApp['call'] = (...args) => e.call(...args);
 
   beforeAll(async () => {
-    if (!process.env.APP_DATABASE_URL) {
-      throw new Error('APP_DATABASE_URL must point at suave_app, or this would test the owner role, which bypasses RLS.');
-    }
-    process.env.OTP_CHANNELS = 'console';
-    // The console channel is the only place the plaintext code exists.
-    jest.spyOn(Logger.prototype, 'log').mockImplementation(function (this: Logger, msg: any) {
-      const m = /^\[OTP\] .+ -> (\d{6})$/.exec(String(msg));
-      if (m) codes.push(m[1]);
-    });
-
     owner = new DataSource({ type: 'postgres', url: process.env.DATABASE_URL });
     await owner.initialize();
     const suffix = Math.random().toString(36).slice(2, 10);
@@ -86,23 +35,12 @@ run('OTP sign-in end to end (database)', () => {
     const [{ id: userId }] = await owner.query(`INSERT INTO users (name, email) VALUES ('E2E', $1) RETURNING id`, [email]);
     await owner.query(`INSERT INTO memberships (vendor_id, user_id, role) VALUES ($1, $2, 'manager')`, [vendorId, userId]);
 
-    let builder = Test.createTestingModule({ imports: [AppModule] });
-    const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
-    if (!(await reachable(redisUrl))) {
-      console.warn(`\n  ⚠ No Redis at ${redisUrl}: sessions use an in-memory store for this run. The Redis path is NOT exercised.\n`);
-      builder = builder.overrideProvider(SessionStore).useValue(new MemorySessionStore());
-    }
-    const mod = await builder.compile();
-    app = mod.createNestApplication();
-    app.setGlobalPrefix('api');
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-    await app.listen(0, '127.0.0.1');
-    base = await app.getUrl();
+    e = await bootE2eApp();
+    codes = e.codes;
   }, 60_000);
 
   afterAll(async () => {
-    jest.restoreAllMocks();
-    await app?.close();
+    await e?.close();
     if (owner?.isInitialized) {
       // No ledger rows were written, so the fixture can be removed outright.
       await owner.query(`DELETE FROM otp_challenges WHERE destination = $1`, [email]);
@@ -114,7 +52,7 @@ run('OTP sign-in end to end (database)', () => {
   });
 
   it('runs as suave_app, which cannot bypass RLS', async () => {
-    const [r] = await app.get(DataSource).query(
+    const [r] = await e.app.get(DataSource).query(
       `SELECT current_user AS u, (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS b`,
     );
     expect(r).toEqual({ u: 'suave_app', b: false });
