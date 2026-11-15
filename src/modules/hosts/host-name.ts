@@ -3,9 +3,10 @@
  * this is the security boundary for certificate issuance and it has to be
  * exhaustively testable on its own.
  *
- * Mirrors `web/lib/brand-shared.ts` (`brandKeyFromHost`, from Day 3): the same
- * host must resolve to the same property in both places, or a domain gets a
- * certificate and then renders the wrong brand.
+ * Mirrors `web/lib/brand-shared.ts` (`brandKeyFromHost`): the same host must
+ * resolve to the same property in both places, or a domain gets a certificate
+ * and then renders the wrong brand. `test/web-brand-host.spec.ts` holds them
+ * together.
  */
 
 /**
@@ -22,9 +23,8 @@ const APP_LABELS = new Set(['app', 'api', 'book', 'www']);
  * would only ever produce a base that no vendor can claim; the list keeps the
  * parse honest rather than guarding the decision.
  *
- * `web/lib/brand-shared.ts` does not make this distinction, because there
- * a wrong brand key only shows the wrong logo. Here it feeds a certificate
- * decision, so it is worth the extra care.
+ * `web/lib/brand-shared.ts` carries the same list so both sides agree on
+ * every host; here it also feeds a certificate decision.
  */
 const PUBLIC_SUFFIXES = new Set([
   'co.za', 'org.za', 'net.za', 'web.za', 'gov.za', 'ac.za',

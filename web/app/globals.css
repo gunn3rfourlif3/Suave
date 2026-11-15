@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * "Seal in Cypress" defaults. BrandProvider overwrites these per property at
+ * runtime, so the semantic Tailwind colours (bg-brand, text-ink …) follow the
+ * property while the literal palette names stay Suave's.
+ */
+:root {
+  --brand: #1F2A24;     /* Cypress */
+  --onbrand: #F2EDE4;   /* Bone */
+  --tint: #EADBC1;      /* Hold */
+  --accent: #B08D57;    /* Brass */
+  --ink: #1F2A24;
+  --muted: #5E625B;     /* Ink-muted */
+  --line: #E3DACB;      /* Linen */
+  --bg: #F2EDE4;        /* Bone */
+  --card: #FBF8F3;      /* Paper */
+  --danger: #8C3B2E;
+  --dangerbg: #F5E4DF;
+  --success: #2F6B4A;
+  --font: "Jost", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  .input {
+    @apply block w-full border border-line bg-card px-4 py-3 text-[15px] text-ink outline-none transition placeholder:text-muted focus:border-ink;
+  }
+  /* Paper on Bone with a single Linen hairline: the only card there is. */
+  .card {
+    @apply border border-line bg-card;
+  }
+}
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

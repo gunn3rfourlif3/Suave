@@ -22,5 +22,6 @@
       "@modules/*": ["src/modules/*"],
       "@providers/*": ["src/providers/*"]
     }
-  }
+  },
+  "exclude": ["node_modules", "dist", "web"]
 }

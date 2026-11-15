@@ -12,7 +12,7 @@ progress: `docs/BUILD_PLAN.md`.
 ## Stack
 
 NestJS 11 · TypeORM · PostgreSQL with row-level security · Redis and BullMQ ·
-Next.js 14 App Router with Tailwind (`web/`, from Day 3).
+Next.js 14 App Router with Tailwind (`web/`).
 
 ## Run locally
 
@@ -27,12 +27,22 @@ npm run seed                # from Day 2
 npm run start:dev           # API on http://localhost:3100/api/health
 ```
 
+Then the web app, in a second window:
+
+```powershell
+cd web
+copy .env.example .env.local
+npm install
+npm run dev                 # http://localhost:3101, sign in as owner@demo.test
+```
+
 Sign-in is passwordless: with `OTP_CHANNELS=console` the code prints to the API
-window.
+window. `localhost` renders as Kloof House (`NEXT_PUBLIC_VENDOR_SLUG`).
 
 ## Checks
 
 ```powershell
 npx tsc --noEmit -p tsconfig.build.json   # API typecheck
+cd web; npx tsc --noEmit; cd ..           # web typecheck
 npx jest                                  # tests; DB-backed specs skip without Postgres
 ```

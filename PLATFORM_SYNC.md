@@ -156,3 +156,37 @@ email colours; `book` instead of the tenant, landlord and rentals host labels).
   append-only by raising trigger (not rules), deferred balance check, quoted
   camelCase on platform_agencies, no partner joins, role created in-migration.
 - `scripts/seed.ts` — new; only the idempotent-upsert pattern follows PMS0.3.
+
+## Debug pass 2026-11-14 — changes to copied files (now **adapted**)
+
+- `src/common/base.entity.ts`, `src/modules/identity/{user,vendor,otp-challenge}.entity.ts`:
+  date columns declared `timestamptz`, matching the migration. Upstream has the
+  same drift (entities say `timestamp`, the database has `timestamptz`), which
+  `typeorm schema:log` shows as drop-and-recreate of every created_at — worth
+  carrying back to PMS0.3.
+- `src/common/email/email.ts`: two unused variables removed (lint).
+- `src/modules/hosts/custom-domain.ts`: `let` → `const` (lint).
+
+**For PMS0.3 (not changed here; PMS0.3 is read-only):** its `ledger_entries.account_id`
+has no foreign key at all, so a line can reference another agency's account,
+or none. Suave's fix is `1763200000000-LedgerAccountSameVendor.ts`.
+
+## Day 3 (2026-11-16 plan day, done 2026-11-15) from PMS0.3 @ `ad6225d`
+
+All **adapted**; the web app is otherwise new.
+
+| File | From PMS0.3 | Notes |
+|---|---|---|
+| `web/lib/brand-shared.ts` | `web-admin/lib/brand-shared.ts` | Suave labels (app/api/book/www), public-suffix guard and `<slug>.<platform>` slugs to match the API host parser; Seal in Cypress default; no Locare brand |
+| `web/lib/branding.ts` | `web-admin/lib/branding.ts` | No dark theme or deployment profile; Jost/Cormorant stacks; https-only web font |
+| `web/components/brand-provider.tsx` | `web-admin/components/brand-provider.tsx` | Server brand is the initial state; fetch only refreshes it |
+| `web/components/session-keeper.tsx` | `web-admin/components/idle-timeout.tsx` | Same timing rules; bottom bar instead of a modal |
+| `web/app/api/icon/route.ts` | `web-admin/app/api/icon/route.ts` | Seal on Suave hosts; square tile otherwise; hex-only colours |
+| `web/lib/api.ts` | `web-admin/lib/api.ts` | Auth calls only; storage wrapped for private mode |
+| `web/app/login/page.tsx` | `web-admin/app/login/page.tsx` | OTP and device resume only; no Google, no lease-signing branch |
+| `web/next.config.js`, `web/tsconfig.json`, `web/postcss.config.js` | same paths | No i18n/shared dir |
+
+New: `web/lib/brand-server.ts` (server-side theme fetch by Host; PMS0.3 has no
+equivalent and renders a generic brand until the client fetch lands, which may
+be worth carrying back).
+

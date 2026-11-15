@@ -24,7 +24,7 @@ src/                NestJS 11 API
   modules/          auth, identity, me, branding, hosts, media, api-keys
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage
-web/                Next.js 14 App Router + Tailwind (from Day 3)
+web/                Next.js 14 App Router + Tailwind (port 3101)
 test/               Jest specs
 docs/               BUILD_PLAN.md and design notes
 ```
@@ -42,6 +42,18 @@ tenant context a direct `SELECT … FROM vendors` returns zero rows under RLS an
 reads like missing data, not missing access. **Quote camelCase columns in
 `RETURNS TABLE`**: unquoted identifiers fold to lowercase and every caller
 silently reads `undefined`.
+
+**A foreign key between two tenant tables includes vendor_id.** Postgres
+checks foreign keys beneath RLS, so `account_id -> accounts(id)` alone lets a
+row under property A point at property B's row if the uuid is known. Reference
+`(id, vendor_id)` with a unique index on the parent (see
+`1763200000000-LedgerAccountSameVendor.ts`).
+
+**Migrations are written by hand. Never `migration:generate`.** The entities do
+not declare the CHECK constraints, composite keys or named indexes the
+migrations create, so a generated migration would drop them. (The script was
+removed from package.json for this reason.) Date columns are `timestamptz` in
+both the migration and the entity.
 
 **The ledger is double-entry and immutable.** Corrections are new postings,
 never edits. Money is integer cents.
@@ -100,12 +112,45 @@ npm run start:dev
 npx tsc --noEmit -p tsconfig.build.json    # API typecheck (not plain tsc)
 cd web && npx tsc --noEmit                 # web typecheck (from Day 3)
 npx jest test/<spec>
+npm run lint                               # correctness only, no formatting
 ```
+
+Do not run `npm run format` over files copied from PMS0.3 (PLATFORM_SYNC.md):
+reformatting them buries every future upstream diff.
+
+HTTP-level specs (`*.e2e.spec.ts`) boot the real AppModule as `suave_app`
+through `test/support/e2e-app.ts`. Without Redis they fall back to an in-memory
+session store and print a warning; that is a partial run, not a pass.
+`test/platform-smoke.e2e.spec.ts` touches every platform endpoint: extend it
+when a module adds endpoints.
 
 DB-backed specs skip (visibly) when Postgres is not reachable; a skipped test is
 not a passing test. Never touch PMS0.3's containers, never run anything against
 a production server, and no destructive commands (`down -v`, `rm -rf`,
 `git reset --hard`, `migration:revert`).
+
+## Web app (`web/`)
+
+- Brand resolves server-side: `lib/brand-shared.ts` turns the Host into the key
+  `public_branding()` understands (`<slug>.suave.test` -> slug, `app.<domain>`
+  -> domain, platform hosts -> Suave), and `lib/brand-server.ts` fetches the
+  property's theme before the first byte (1.2s timeout, falls back to Seal in
+  Cypress). Its host rules must match `src/modules/hosts/host-name.ts`;
+  `test/web-brand-host.spec.ts` fails if the two parsers disagree.
+- Tokens: semantic Tailwind colours (`bg-brand`, `text-ink`, `bg-card`,
+  `border-line`) read CSS variables so a property's branding repaints them;
+  literal names (`cypress`, `brass`, `bone` …) are Suave's own and never change.
+  The radius and shadow scales are replaced, so `rounded-*` and `shadow-*` do
+  nothing by design. Opacity modifiers (`text-muted/70`) do not work on the
+  variable colours and fail the build inside `@apply`.
+- Fonts are self-hosted from `@fontsource` (no font CDN). Display text is
+  `font-display` (Cormorant Garamond, light), UI is Jost.
+- The shell's `NAV` lists only screens that exist; each plan day adds its own.
+- `next@14.2.35` is the last 14.x and npm audit lists unpatched advisories
+  against it (mostly image optimiser, rewrites, server actions, which Suave does
+  not use). Upgrading to a supported major is on the go-live list.
+- Don't `npm install` in a Linux VM straight into this Windows checkout: Next's
+  SWC binary is per-platform. Checks run in a scratch copy.
 
 ## Conventions
 
