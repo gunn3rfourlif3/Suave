@@ -50,7 +50,7 @@ function handleUnauthorized(status: number, hadToken: boolean): boolean {
   return true;
 }
 
-async function req<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+export async function req<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
   const token = auth.get();
   const res = await fetch(`${API_BASE}${path}`, {
     ...opts,

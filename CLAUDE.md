@@ -21,7 +21,8 @@ The build follows `docs/BUILD_PLAN.md`, one day at a time.
 src/                NestJS 11 API
   common/           tenancy (RLS), security/pii-crypto, config, observability,
                     queue, email, phone, webhooks, database
-  modules/          auth, identity, me, branding, hosts, media, api-keys
+  modules/          auth, identity, me, branding, hosts, media, api-keys,
+                    properties (properties, room types, rooms)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -146,6 +147,8 @@ a production server, and no destructive commands (`down -v`, `rm -rf`,
 - Fonts are self-hosted from `@fontsource` (no font CDN). Display text is
   `font-display` (Cormorant Garamond, light), UI is Jost.
 - The shell's `NAV` lists only screens that exist; each plan day adds its own.
+- `web/lib/beds.ts` is a hand copy of `src/modules/properties/room-type.rules.ts`
+  (web/ cannot import from src/); `test/web-beds.spec.ts` fails if they drift.
 - `next@14.2.35` is the last 14.x and npm audit lists unpatched advisories
   against it (mostly image optimiser, rewrites, server actions, which Suave does
   not use). Upgrading to a supported major is on the go-live list.

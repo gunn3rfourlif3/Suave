@@ -10,5 +10,8 @@ import { OtpChallenge } from '@modules/identity/otp-challenge.entity';
 import { ApiKey } from '@modules/api-keys/api-key.entity';
 import { Account } from '@modules/ledger/account.entity';
 import { LedgerEntry } from '@modules/ledger/ledger-entry.entity';
+import { Property } from '@modules/properties/property.entity';
+import { RoomType } from '@modules/properties/room-type.entity';
+import { Room } from '@modules/properties/room.entity';
 
-export const ENTITIES = [Vendor, User, Membership, OtpChallenge, ApiKey, Account, LedgerEntry];
+export const ENTITIES = [Vendor, User, Membership, OtpChallenge, ApiKey, Account, LedgerEntry, Property, RoomType, Room];
