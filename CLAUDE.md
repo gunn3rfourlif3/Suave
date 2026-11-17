@@ -22,7 +22,8 @@ src/                NestJS 11 API
   common/           tenancy (RLS), security/pii-crypto, config, observability,
                     queue, email, phone, webhooks, database
   modules/          auth, identity, me, branding, hosts, media, api-keys,
-                    properties (properties, room types, rooms)
+                    properties (properties, room types, rooms),
+                    rates (plans, seasons, cancellation policies, prices, quotes)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -157,6 +158,11 @@ a production server, and no destructive commands (`down -v`, `rm -rf`,
 
 ## Conventions
 
+- Prices are entered and stored VAT-inclusive (SA consumer pricing); VAT is
+  carved out with `vatInside`, never added. The quote engine
+  (`src/modules/rates/quote.engine.ts`) is pure: reuse it, don't re-price.
+- Read `date` columns with `to_char(col, 'YYYY-MM-DD')`: node-postgres turns a
+  date into a JS Date at the server's local midnight, which shifts a night.
 - South African English. ZAR. `en-ZA` dates. Phones in E.164
   (`src/common/phone/e164.ts`). VAT 15%; optional tourism levy.
 - Comments explain **why**, not what.

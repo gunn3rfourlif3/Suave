@@ -20,7 +20,7 @@ export default function PropertyForm({
       await onSave({
         name: p.name.trim(), type: p.type, description: p.description?.trim() || null, address: p.address,
         email: p.email?.trim() || null, phone: p.phone?.trim() || null,
-        checkInTime: p.checkInTime, checkOutTime: p.checkOutTime,
+        checkInTime: p.checkInTime, checkOutTime: p.checkOutTime, tourismLevyBps: p.tourismLevyBps ?? 0,
       });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -67,6 +67,12 @@ export default function PropertyForm({
         </Field>
         <Field label="Check-out by" htmlFor="pf-out">
           <input id="pf-out" type="time" className="input" value={p.checkOutTime} onChange={(e) => set({ checkOutTime: e.target.value })} required />
+        </Field>
+      </div>
+      <div className="grid gap-6 md:grid-cols-4">
+        <Field label="Tourism levy (%)" htmlFor="pf-levy" hint="Added on top of the room rate excluding VAT. TOMSA is 1. 0 for none.">
+          <input id="pf-levy" type="number" min={0} max={10} step={0.01} className="input" value={(p.tourismLevyBps ?? 0) / 100}
+            onChange={(e) => set({ tourismLevyBps: Math.round((Number(e.target.value) || 0) * 100) })} />
         </Field>
       </div>
       <div className="flex gap-3">

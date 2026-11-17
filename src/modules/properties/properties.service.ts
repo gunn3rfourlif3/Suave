@@ -88,6 +88,7 @@ export class PropertiesService {
     if (dto.checkInTime !== undefined) p.checkInTime = dto.checkInTime;
     if (dto.checkOutTime !== undefined) p.checkOutTime = dto.checkOutTime;
     if (dto.status !== undefined) p.status = dto.status;
+    if (dto.tourismLevyBps !== undefined) p.tourismLevyBps = dto.tourismLevyBps;
     await repo.save(p);
     return this.presentProperty(await this.findProperty(id));
   }
@@ -281,6 +282,7 @@ export class PropertiesService {
       timezone: p.timezone,
       checkInTime: hhmm(p.checkInTime),
       checkOutTime: hhmm(p.checkOutTime),
+      tourismLevyBps: p.tourismLevyBps ?? 0,
       status: p.status,
     };
   }

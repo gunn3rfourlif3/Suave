@@ -42,6 +42,7 @@ export class UpdatePropertyDto {
   @IsOptional() @Matches(TIME, { message: 'checkInTime must be HH:MM' }) checkInTime?: string;
   @IsOptional() @Matches(TIME, { message: 'checkOutTime must be HH:MM' }) checkOutTime?: string;
   @IsOptional() @IsIn(['active', 'archived']) status?: 'active' | 'archived';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1000) tourismLevyBps?: number;
 }
 
 export class BedDto {

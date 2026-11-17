@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import dataSource from '../src/common/database/data-source';
 
 /**
- * Demo seed: one property, "Kloof House", its staff logins, and its rooms.
+ * Demo seed: one property, "Kloof House", its staff logins, rooms and rates.
  *
  * Runs as the database owner (DATABASE_URL), which bypasses RLS so it can write
  * across the vendor. Idempotent: natural-key guards and ON CONFLICT, so it is
@@ -77,6 +77,32 @@ const ROOM_TYPES: Array<{
   },
 ];
 
+/**
+ * Kloof House's rates, in rand incl. VAT. Base prices are the winter rack
+ * rate; seasons lift them. Non-refundable is the flexible rate less 10%.
+ */
+const RATES = {
+  levyBps: 100, // TOMSA 1%
+  base: { GR: 3200, MS: 4800, LF: 6500 } as Record<string, number>,
+  baseOccupancy: { GR: 2, MS: 2, LF: 4 } as Record<string, number>,
+  extraAdult: 900,
+  extraChild: 450,
+  seasons: [
+    { name: 'Summer', start: '2026-11-01', end: '2027-03-31', priority: 1, uplift: 1.25, minStay: null, cta: false },
+    { name: 'Festive', start: '2026-12-15', end: '2027-01-05', priority: 10, uplift: 1.6, minStay: 3, cta: false },
+    { name: "New Year's Eve", start: '2026-12-31', end: '2026-12-31', priority: 20, uplift: null, minStay: null, cta: true },
+  ],
+  policies: [
+    { name: 'Flexible', tiers: [{ daysBefore: 14, chargePercent: 50 }, { daysBefore: 2, chargePercent: 100 }], nonRefundable: false,
+      description: 'Free cancellation until 14 days before arrival; half the stay after that, the full stay within 48 hours.' },
+    { name: 'Non-refundable', tiers: [], nonRefundable: true, description: 'Paid in full at booking and not refunded.' },
+  ],
+  plans: [
+    { name: 'Bed and breakfast', code: 'BB', policy: 'Flexible', factor: 1, sort: 0 },
+    { name: 'Non-refundable B&B', code: 'NRBB', policy: 'Non-refundable', factor: 0.9, sort: 1 },
+  ],
+};
+
 async function main() {
   await dataSource.initialize();
   const q = <T = any>(sql: string, params: unknown[] = []): Promise<T[]> => dataSource.query(sql, params);
@@ -147,7 +173,62 @@ async function main() {
     }
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms`);
+  // ---- Rates: policies, plans, seasons, prices (natural keys: names; prices are written once per cell, so a re-seed never overwrites an owner's edits) ----
+  await q(`UPDATE properties SET tourism_levy_bps = $2 WHERE id = $1`, [property.id, RATES.levyBps]);
+  const policyIds: Record<string, string> = {};
+  for (const p of RATES.policies) {
+    let [row] = await q<{ id: string }>(
+      `SELECT id FROM cancellation_policies WHERE property_id = $1 AND lower(name) = lower($2) AND deleted_at IS NULL`, [property.id, p.name]);
+    if (!row) {
+      [row] = await q<{ id: string }>(
+        `INSERT INTO cancellation_policies (vendor_id, property_id, name, description, non_refundable, tiers)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING id`,
+        [vendor.id, property.id, p.name, p.description, p.nonRefundable, JSON.stringify(p.tiers)]);
+    }
+    policyIds[p.name] = row.id;
+  }
+  const seasonIds: Record<string, string> = {};
+  for (const s of RATES.seasons) {
+    let [row] = await q<{ id: string }>(`SELECT id FROM seasons WHERE property_id = $1 AND name = $2`, [property.id, s.name]);
+    if (!row) {
+      [row] = await q<{ id: string }>(
+        `INSERT INTO seasons (vendor_id, property_id, name, start_date, end_date, priority, min_stay, closed_to_arrival)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [vendor.id, property.id, s.name, s.start, s.end, s.priority, s.minStay, s.cta]);
+    }
+    seasonIds[s.name] = row.id;
+  }
+  const types = await q<{ id: string; code: string }>(`SELECT id, code FROM room_types WHERE property_id = $1 AND deleted_at IS NULL`, [property.id]);
+  let prices = 0;
+  for (const plan of RATES.plans) {
+    let [row] = await q<{ id: string }>(
+      `SELECT id FROM rate_plans WHERE property_id = $1 AND lower(name) = lower($2) AND deleted_at IS NULL`, [property.id, plan.name]);
+    if (!row) {
+      [row] = await q<{ id: string }>(
+        `INSERT INTO rate_plans (vendor_id, property_id, name, code, meal_plan, cancellation_policy_id, sort_order)
+         VALUES ($1, $2, $3, $4, 'bed_and_breakfast', $5, $6) RETURNING id`,
+        [vendor.id, property.id, plan.name, plan.code, policyIds[plan.policy], plan.sort]);
+    }
+    for (const t of types) {
+      const rack = RATES.base[t.code];
+      if (!rack) continue;
+      const cells: Array<[string | null, number]> = [[null, rack]];
+      for (const s of RATES.seasons) if (s.uplift) cells.push([seasonIds[s.name], rack * s.uplift]);
+      for (const [seasonId, rand] of cells) {
+        // Whole rand: a rack rate of R3 599.99 reads like a supermarket, not a boutique house.
+        const cents = Math.round(rand * plan.factor) * 100;
+        await q(
+          `INSERT INTO rate_prices (vendor_id, property_id, rate_plan_id, room_type_id, season_id, nightly_cents,
+                                    base_occupancy, extra_adult_cents, extra_child_cents)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (rate_plan_id, room_type_id, season_id) DO NOTHING`,
+          [vendor.id, property.id, row.id, t.id, seasonId, cents, RATES.baseOccupancy[t.code], RATES.extraAdult * 100, RATES.extraChild * 100]);
+        prices += 1;
+      }
+    }
+  }
+
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices`);
   await dataSource.destroy();
 }
 

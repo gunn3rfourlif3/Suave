@@ -28,5 +28,7 @@ export class Property extends TenantEntity {
   /** 'HH:MM:SS' as Postgres returns a time column. */
   @Column({ name: 'check_in_time', type: 'time', default: '14:00' }) checkInTime: string;
   @Column({ name: 'check_out_time', type: 'time', default: '10:00' }) checkOutTime: string;
+  /** Tourism levy in basis points (100 = 1%), on accommodation excluding VAT. 0 = none. */
+  @Column({ name: 'tourism_levy_bps', type: 'int', default: 0 }) tourismLevyBps: number;
   @Column({ type: 'text', default: 'active' }) status: 'active' | 'archived';
 }

@@ -23,6 +23,8 @@ export interface PropertySummary {
 export interface Property {
   id: string; name: string; type: PropertyType; description: string | null; address: Address; email: string | null;
   phone: string | null; timezone: string; checkInTime: string; checkOutTime: string; status: 'active' | 'archived';
+  /** Basis points: 100 = 1%. */
+  tourismLevyBps: number;
 }
 
 export interface RoomType {

@@ -14,6 +14,7 @@ import SessionKeeper from './session-keeper';
 const NAV: { href: string; label: string }[] = [
   { href: '/', label: 'Today' },
   { href: '/properties', label: 'Properties' },
+  { href: '/rates', label: 'Rates' },
 ];
 
 /** Pages that render without a session and without the top bar. */

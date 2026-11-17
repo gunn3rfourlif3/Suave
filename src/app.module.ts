@@ -18,6 +18,7 @@ import { HostsModule } from './modules/hosts/hosts.module';
 import { MediaModule } from './modules/media/media.module';
 import { ApiKeysModule } from './modules/api-keys/api-keys.module';
 import { PropertiesModule } from './modules/properties/properties.module';
+import { RatesModule } from './modules/rates/rates.module';
 
 // Swappable integrations
 import { NotificationProvidersModule } from './providers/notification/notification-providers.module';
@@ -43,6 +44,7 @@ import { StorageModule } from './providers/storage/storage.module';
     MediaModule,
     ApiKeysModule,
     PropertiesModule,
+    RatesModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
