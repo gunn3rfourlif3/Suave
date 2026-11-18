@@ -23,7 +23,8 @@ src/                NestJS 11 API
                     queue, email, phone, webhooks, database
   modules/          auth, identity, me, branding, hosts, media, api-keys,
                     properties (properties, room types, rooms),
-                    rates (plans, seasons, cancellation policies, prices, quotes)
+                    rates (plans, seasons, cancellation policies, prices, quotes),
+                    reservations (status machine, hold expiry job)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -64,6 +65,14 @@ never edits. Money is integer cents.
 `btree_gist` + `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` for active
 statuses. Double bookings must be impossible at the database level, not merely
 checked in application code.
+
+`ACTIVE_STATUSES` in `reservation-status.ts` must match the constraint's
+WHERE clause; `test/reservation-status.spec.ts` pins it. A write the
+constraint may refuse goes through `ReservationsService.guarded()`: a
+savepoint, so the 23P01 becomes a 409 and the request transaction stays
+usable. Reservations are never deleted (no DELETE grant); they are cancelled.
+`expire_holds()` is SECURITY DEFINER and returns only a count; it runs from
+the BullMQ scheduler every minute and inline before every booking write.
 
 **PII is encrypted at rest** with the `encryptedJson` transformer
 (`src/common/security/pii-crypto.ts`): ID and passport numbers, guests'

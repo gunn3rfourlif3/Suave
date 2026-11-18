@@ -243,11 +243,14 @@ export class PropertiesService {
   }
 
   /**
-   * Soft delete. From Day 6 this must also refuse a room with reservations;
-   * until reservations exist there is nothing to strand.
+   * Soft delete, refused once the room has ever been booked: its reservations
+   * (and, from Day 9, their folios) must keep pointing at a room that exists.
+   * Taking it off sale is the everyday alternative.
    */
   async removeRoom(id: string) {
     await this.findRoom(id);
+    const [booked] = await this.tenant.getManager().query(`SELECT 1 FROM reservations WHERE room_id = $1 LIMIT 1`, [id]);
+    if (booked) throw new BadRequestException('This room has reservations. Take it off sale instead.');
     await this.tenant.getRepository(Room).softDelete(id);
     return { id, deleted: true as const };
   }
