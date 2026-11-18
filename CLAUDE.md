@@ -24,7 +24,9 @@ src/                NestJS 11 API
   modules/          auth, identity, me, branding, hosts, media, api-keys,
                     properties (properties, room types, rooms),
                     rates (plans, seasons, cancellation policies, prices, quotes),
-                    reservations (status machine, hold expiry job)
+                    reservations (status machine, hold expiry job),
+                    guests (profiles, occasions, consents, encrypted ID and care notes),
+                    today (the Today screen's single read)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -44,6 +46,12 @@ denied", never at build or typecheck.
 single pg client, so never `Promise.all` queries through `TenantContextService`:
 pg warns today and pg@9 refuses overlapping queries on one client. Await them
 in turn. (Pool-level `DataSource` queries are fine in parallel.)
+
+**Raw SQL goes through `rowsOf`.** TypeORM's `manager.query()` returns plain
+rows for SELECT and INSERT but `[rows, rowCount]` for UPDATE and DELETE, so
+`const [row] = await q('UPDATE … RETURNING …')` binds the rows array and
+`row.id` is undefined. Every raw-SQL service's `q()` (and the seed's) pipes
+through `src/common/database/rows.ts`; a new one must too.
 
 **Platform-wide reads go through `SECURITY DEFINER` functions.** Outside a
 tenant context a direct `SELECT … FROM vendors` returns zero rows under RLS and
@@ -82,7 +90,13 @@ the BullMQ scheduler every minute and inline before every booking write.
 **PII is encrypted at rest** with the `encryptedJson` transformer
 (`src/common/security/pii-crypto.ts`): ID and passport numbers, guests'
 special personal information (allergies, health notes), banking. Special
-personal information also needs a recorded consent (POPIA). Rotating
+personal information also needs a recorded consent (POPIA). The guests module
+writes raw SQL, so it calls `encryptedJson.to()`/`.from()` itself for
+`guests.identity` and `guests.special`; only the document kind and last four
+digits sit beside them in clear. `ck_guests_special_consent` refuses care notes
+without `special_consent_at`, and `guest_consents` is append-only evidence
+(suave_app: SELECT, INSERT). Withdrawing consent deletes the notes. A full ID
+number is read back only by owners and managers (`GET /guests/:id/identity`). Rotating
 `PII_ENCRYPTION_KEY` makes existing data unreadable without a
 decrypt-and-re-encrypt migration.
 
@@ -162,6 +176,15 @@ a production server, and no destructive commands (`down -v`, `rm -rf`,
 - Fonts are self-hosted from `@fontsource` (no font CDN). Display text is
   `font-display` (Cormorant Garamond, light), UI is Jost.
 - The shell's `NAV` lists only screens that exist; each plan day adds its own.
+- `web/lib/reservation-status.ts` is a hand copy of the API's status machine
+  (`test/web-reservation-status.spec.ts` pins it); `web/lib/grid.ts` holds the
+  calendar's pure date and lane arithmetic (`test/web-grid.spec.ts`).
+- Guests: a booking links to a profile by `guestId`, else by email, else a
+  new profile; name and phone never merge two people. `reservations.guest_id`
+  is nullable (iCal imports may have no profile) but the API always sets it.
+  `web/lib/guests.ts` holds display labels only; the rules live in
+  `src/modules/guests/guest.rules.ts`. Today's numbers come from the pure
+  `src/modules/today/today.rules.ts` (`test/today-rules.spec.ts`).
 - `web/lib/beds.ts` is a hand copy of `src/modules/properties/room-type.rules.ts`
   (web/ cannot import from src/); `test/web-beds.spec.ts` fails if they drift.
 - `next@14.2.35` is the last 14.x and npm audit lists unpatched advisories

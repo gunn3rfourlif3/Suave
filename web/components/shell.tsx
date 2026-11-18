@@ -13,6 +13,8 @@ import SessionKeeper from './session-keeper';
  */
 const NAV: { href: string; label: string }[] = [
   { href: '/', label: 'Today' },
+  { href: '/calendar', label: 'Calendar' },
+  { href: '/guests', label: 'Guests' },
   { href: '/properties', label: 'Properties' },
   { href: '/rates', label: 'Rates' },
 ];

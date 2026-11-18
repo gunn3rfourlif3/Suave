@@ -11,6 +11,8 @@ export type Source = (typeof SOURCES)[number];
 
 export class CreateReservationDto {
   @IsUUID() roomId: string;
+  /** The guest's profile. Without one the booking is linked by email, or a new profile is made. */
+  @IsOptional() @IsUUID() guestId?: string;
   @IsOptional() @IsUUID() ratePlanId?: string;
   @Matches(DATE, DATE_MSG) checkIn: string;
   @Matches(DATE, DATE_MSG) checkOut: string;
@@ -32,6 +34,8 @@ export class CreateReservationDto {
 
 /** Guest details and notes: nothing that changes the room, the nights or the price. */
 export class UpdateReservationDto {
+  /** Re-link the booking to another profile (it was filed under the wrong guest). */
+  @IsOptional() @IsUUID() guestId?: string;
   @IsOptional() @IsString() @IsNotEmpty() @MaxLength(120) guestName?: string;
   @IsOptional() @IsEmail() guestEmail?: string | null;
   @IsOptional() @IsString() @MaxLength(32) guestPhone?: string | null;

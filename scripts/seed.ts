@@ -1,8 +1,10 @@
 import 'reflect-metadata';
 import dataSource from '../src/common/database/data-source';
+import { rowsOf } from '../src/common/database/rows';
 
 /**
- * Demo seed: one property, "Kloof House", its staff logins, rooms and rates.
+ * Demo seed: one property, "Kloof House", its staff logins, rooms, rates and a
+ * week of demo bookings.
  *
  * Runs as the database owner (DATABASE_URL), which bypasses RLS so it can write
  * across the vendor. Idempotent: natural-key guards and ON CONFLICT, so it is
@@ -103,9 +105,46 @@ const RATES = {
   ],
 };
 
+/**
+ * A week of demo bookings around the day the seed runs, so the calendar opens
+ * on something real: a guest in house, arrivals today, a provisional hold, an
+ * enquiry and one departed. Offsets are nights from today in Johannesburg.
+ * Fixed references make them idempotent; one that would overlap a real
+ * booking is skipped, never forced.
+ */
+const DEMO_STAYS: Array<{ ref: string; room: string; from: number; nights: number; status: string; guest: string; adults: number; children: number; source: string }> = [
+  { ref: 'KH-DMA', room: 'Protea', from: -1, nights: 3, status: 'checked_in', guest: 'Thandi Mokoena', adults: 2, children: 0, source: 'direct' },
+  { ref: 'KH-DMC', room: 'Fynbos', from: 0, nights: 3, status: 'confirmed', guest: 'James and Ana Whitfield', adults: 2, children: 0, source: 'email' },
+  { ref: 'KH-DMD', room: "Lion's Head", from: 2, nights: 4, status: 'confirmed', guest: 'Pieter Botha', adults: 2, children: 1, source: 'phone' },
+  { ref: 'KH-DME', room: 'Signal Hill', from: 1, nights: 3, status: 'hold', guest: 'Lerato Dube', adults: 2, children: 0, source: 'phone' },
+  { ref: 'KH-DMF', room: 'The Loft', from: 4, nights: 5, status: 'confirmed', guest: 'The Naidoo family', adults: 2, children: 2, source: 'website' },
+  { ref: 'KH-DMH', room: 'Buchu', from: 3, nights: 2, status: 'enquiry', guest: 'Claire Dubois', adults: 2, children: 0, source: 'email' },
+  { ref: 'KH-DMJ', room: 'Erica', from: -3, nights: 3, status: 'checked_out', guest: 'Sipho Ndlovu', adults: 1, children: 0, source: 'direct' },
+];
+
+/**
+ * Guest profiles behind the demo bookings, so Today has moments to show: an
+ * in-house guest with a birthday tomorrow, returning VIPs arriving on their
+ * anniversary. Occasion dates are offsets from the seed day, fixed the first
+ * time a profile is seeded. No identity numbers or health notes: demo data
+ * never needs them, and an unconsented allergy note would be wrong even here.
+ */
+const DEMO_GUESTS: Record<string, { email: string; preferred?: string; vip?: string; country?: string; preferences?: string[]; tags?: string[];
+  occasions?: { kind: string; offset: number; year?: number; note?: string }[] }> = {
+  'Thandi Mokoena': { email: 'thandi.mokoena@guest.test', preferred: 'Thandi', country: 'ZA', preferences: ['Feather pillows', 'Still water, room temperature'],
+    occasions: [{ kind: 'birthday', offset: 1, year: 1988, note: 'Loves a fynbos-honey cake' }] },
+  'James and Ana Whitfield': { email: 'whitfield@guest.test', preferred: 'James and Ana', vip: 'Fourth stay. Ask for the Fynbos room.', country: 'GB',
+    preferences: ['Turn-down at 20:00', 'Rooibos, no milk'], tags: ['Returning'], occasions: [{ kind: 'anniversary', offset: 1, year: 2016 }] },
+  'Pieter Botha': { email: 'pieter.botha@guest.test', country: 'ZA', preferences: ['Early breakfast, 06:30'] },
+  'Lerato Dube': { email: 'lerato.dube@guest.test', country: 'ZA' },
+  'The Naidoo family': { email: 'naidoo.family@guest.test', vip: 'Family reunion in the Loft.', country: 'ZA', preferences: ['Cot in the second bedroom'] },
+  'Claire Dubois': { email: 'claire.dubois@guest.test', country: 'FR', tags: ['Press'] },
+  'Sipho Ndlovu': { email: 'sipho.ndlovu@guest.test', country: 'ZA', tags: ['Returning'] },
+};
+
 async function main() {
   await dataSource.initialize();
-  const q = <T = any>(sql: string, params: unknown[] = []): Promise<T[]> => dataSource.query(sql, params);
+  const q = <T = any>(sql: string, params: unknown[] = []): Promise<T[]> => dataSource.query(sql, params).then(rowsOf<T>);
 
   let [vendor] = await q<{ id: string }>(`SELECT id FROM vendors WHERE slug = $1`, [KLOOF_HOUSE.slug]);
   if (!vendor) {
@@ -228,7 +267,78 @@ async function main() {
     }
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices`);
+  // ---- Demo bookings (fixed references; skipped if present or if they would double-book) ----
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Johannesburg', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const day = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const [bb] = await q<{ id: string }>(`SELECT id FROM rate_plans WHERE property_id = $1 AND code = 'BB' AND deleted_at IS NULL`, [property.id]);
+  let stays = 0;
+  for (const d of DEMO_STAYS) {
+    const [exists] = await q(`SELECT 1 FROM reservations WHERE vendor_id = $1 AND reference = $2`, [vendor.id, d.ref]);
+    if (exists) continue;
+    const [room] = await q<{ id: string; room_type_id: string; code: string }>(
+      `SELECT r.id, r.room_type_id, t.code FROM rooms r JOIN room_types t ON t.id = r.room_type_id
+        WHERE r.property_id = $1 AND r.name = $2 AND r.deleted_at IS NULL`, [property.id, d.room]);
+    if (!room) continue;
+    // Rack rate x nights: a demo figure, not a quote (quote stays null so nobody mistakes it for one).
+    const total = (RATES.base[room.code] ?? 3000) * d.nights * 100;
+    try {
+      const [{ id }] = await q<{ id: string }>(
+        `INSERT INTO reservations (vendor_id, property_id, room_id, room_type_id, rate_plan_id, reference, status, check_in, check_out,
+                                   adults, children, guest_name, source, total_cents, hold_expires_at, confirmed_at, checked_in_at, checked_out_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+                 CASE WHEN $7 = 'hold' THEN now() + interval '7 days' END,
+                 CASE WHEN $7 IN ('confirmed','checked_in','checked_out') THEN now() END,
+                 CASE WHEN $7 IN ('checked_in','checked_out') THEN now() END,
+                 CASE WHEN $7 = 'checked_out' THEN now() END)
+         RETURNING id`,
+        [vendor.id, property.id, room.id, room.room_type_id, bb?.id ?? null, d.ref, d.status, day(d.from), day(d.from + d.nights),
+          d.adults, d.children, d.guest, d.source, total]);
+      await q(`INSERT INTO reservation_events (vendor_id, reservation_id, from_status, to_status, note) VALUES ($1, $2, NULL, $3, 'Demo booking')`,
+        [vendor.id, id, d.status]);
+      stays += 1;
+    } catch (e: any) {
+      if (e?.code !== '23P01') throw e;
+      console.log(`Skipped demo booking ${d.ref}: ${d.room} is already booked on those nights.`);
+    }
+  }
+
+  // ---- Guest profiles for the demo bookings (by email; occasions once per kind) ----
+  let guests = 0;
+  for (const d of DEMO_STAYS) {
+    const g = DEMO_GUESTS[d.guest];
+    if (!g) continue;
+    let [profile] = await q<{ id: string }>(`SELECT id FROM guests WHERE vendor_id = $1 AND email = $2`, [vendor.id, g.email]);
+    if (!profile) {
+      // A database migrated before guests existed already has a bare profile
+      // per demo booking (the migration's backfill); dress that one up rather
+      // than leaving it orphaned beside a new one.
+      [profile] = await q<{ id: string }>(
+        `UPDATE guests g SET preferred_name = $3, email = $4, country = $5, vip = $6, vip_note = $7, preferences = $8, tags = $9
+           FROM reservations r
+          WHERE r.vendor_id = $1 AND r.reference = $2 AND g.id = r.guest_id AND g.email IS NULL
+          RETURNING g.id`,
+        [vendor.id, d.ref, g.preferred ?? null, g.email, g.country ?? null, !!g.vip, g.vip ?? null, g.preferences ?? [], g.tags ?? []]);
+    }
+    if (!profile) {
+      [profile] = await q<{ id: string }>(
+        `INSERT INTO guests (vendor_id, name, preferred_name, email, country, vip, vip_note, preferences, tags)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [vendor.id, d.guest, g.preferred ?? null, g.email, g.country ?? null, !!g.vip, g.vip ?? null, g.preferences ?? [], g.tags ?? []]);
+      guests += 1;
+    }
+    for (const o of g.occasions ?? []) {
+      const [has] = await q(`SELECT 1 FROM guest_occasions WHERE guest_id = $1 AND kind = $2`, [profile.id, o.kind]);
+      if (has) continue;
+      const on = day(d.from + o.offset);
+      await q(`INSERT INTO guest_occasions (vendor_id, guest_id, kind, month, day, year, note) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [vendor.id, profile.id, o.kind, Number(on.slice(5, 7)), Number(on.slice(8, 10)), o.year ?? null, o.note ?? null]);
+    }
+    await q(`UPDATE reservations SET guest_id = $3, guest_email = COALESCE(guest_email, $4)
+              WHERE vendor_id = $1 AND reference = $2 AND (guest_id IS NULL OR guest_id <> $3)`,
+      [vendor.id, d.ref, profile.id, g.email]);
+  }
+
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles`);
   await dataSource.destroy();
 }
 

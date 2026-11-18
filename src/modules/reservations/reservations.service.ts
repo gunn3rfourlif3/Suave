@@ -2,8 +2,10 @@ import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { TenantContextService } from '@common/tenancy/tenant-context.service';
+import { rowsOf } from '@common/database/rows';
 import { isE164, toE164 } from '@common/phone/e164';
 import { RatesService, todayIn } from '../rates/rates.service';
+import { GuestsService } from '../guests/guests.service';
 import { formatDate, nightsBetween, parseDate, Quote } from '../rates/quote.engine';
 import {
   ACTIVE_STATUSES, changeProblem, InitialStatus, isActive, makeReference, ReservationStatus, STATUS_LABELS,
@@ -21,7 +23,7 @@ const PRICE_SETTERS = ['vendor_owner', 'manager'];
 const COLS = `r.id, r.property_id AS "propertyId", r.room_id AS "roomId", r.room_type_id AS "roomTypeId",
   r.rate_plan_id AS "ratePlanId", r.reference, r.status,
   to_char(r.check_in, 'YYYY-MM-DD') AS "checkIn", to_char(r.check_out, 'YYYY-MM-DD') AS "checkOut",
-  r.adults, r.children, r.guest_name AS "guestName", r.guest_email AS "guestEmail", r.guest_phone AS "guestPhone",
+  r.adults, r.children, r.guest_id AS "guestId", COALESCE(g.vip, false) AS "guestVip", r.guest_name AS "guestName", r.guest_email AS "guestEmail", r.guest_phone AS "guestPhone",
   r.notes, r.source, r.total_cents AS "totalCents", r.hold_expires_at AS "holdExpiresAt",
   r.confirmed_at AS "confirmedAt", r.checked_in_at AS "checkedInAt", r.checked_out_at AS "checkedOutAt",
   r.cancelled_at AS "cancelledAt", r.cancellation_reason AS "cancellationReason", r.created_at AS "createdAt",
@@ -29,7 +31,8 @@ const COLS = `r.id, r.property_id AS "propertyId", r.room_id AS "roomId", r.room
 const FROM = `reservations r
   JOIN rooms rm ON rm.id = r.room_id
   JOIN room_types rt ON rt.id = r.room_type_id
-  LEFT JOIN rate_plans rp ON rp.id = r.rate_plan_id`;
+  LEFT JOIN rate_plans rp ON rp.id = r.rate_plan_id
+  LEFT JOIN guests g ON g.id = r.guest_id`;
 
 const present = (r: any) => (r ? { ...r, totalCents: Number(r.totalCents) } : r);
 
@@ -46,10 +49,14 @@ interface RoomRow {
  */
 @Injectable()
 export class ReservationsService {
-  constructor(private readonly tenant: TenantContextService, private readonly rates: RatesService) {}
+  constructor(
+    private readonly tenant: TenantContextService,
+    private readonly rates: RatesService,
+    private readonly guests: GuestsService,
+  ) {}
 
   private q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
-    return this.tenant.getManager().query(sql, params);
+    return this.tenant.getManager().query(sql, params).then(rowsOf<T>);
   }
 
   // ---- reads ----
@@ -119,19 +126,22 @@ export class ReservationsService {
     }
     const reference = await this.newReference(room.propertyName);
     const holdHours = dto.holdHours ?? DEFAULT_HOLD_HOURS;
+    const guestEmail = this.email(dto.guestEmail);
+    const guestPhone = this.phone(dto.guestPhone);
+    const guestId = await this.guests.forBooking({ guestId: dto.guestId, name: dto.guestName, email: guestEmail, phone: guestPhone });
 
     const [row] = await this.guarded(room, dto.checkIn, dto.checkOut, () => this.q(
       `INSERT INTO reservations (vendor_id, property_id, room_id, room_type_id, rate_plan_id, reference, status,
                                  check_in, check_out, adults, children, guest_name, guest_email, guest_phone, notes,
-                                 source, total_cents, quote, hold_expires_at, confirmed_at, created_by)
+                                 source, total_cents, quote, hold_expires_at, confirmed_at, created_by, guest_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb,
                CASE WHEN $7 = 'hold' THEN now() + make_interval(hours => $19::int) END,
-               CASE WHEN $7 = 'confirmed' THEN now() END, $20)
+               CASE WHEN $7 = 'confirmed' THEN now() END, $20, $21)
        RETURNING id`,
       [vendorId, room.propertyId, room.id, room.roomTypeId, dto.ratePlanId ?? null, reference, status, dto.checkIn,
-        dto.checkOut, dto.adults, children, dto.guestName.trim(), this.email(dto.guestEmail), this.phone(dto.guestPhone),
+        dto.checkOut, dto.adults, children, dto.guestName.trim(), guestEmail, guestPhone,
         blankToNull(dto.notes), dto.source ?? 'direct', totalCents, quote ? JSON.stringify(quote) : null, holdHours,
-        this.userId()],
+        this.userId(), guestId],
     ));
     await this.event(row.id, { kind: 'status', from: null, to: status, note: dto.override ? 'Sold with restrictions overridden' : null });
     return this.get(row.id);
@@ -139,13 +149,17 @@ export class ReservationsService {
 
   async update(id: string, dto: UpdateReservationDto) {
     const cur = await this.current(id);
+    const guestId = dto.guestId
+      ? await this.guests.forBooking({ guestId: dto.guestId, name: cur.guestName, email: null, phone: null })
+      : cur.guestId;
     const [row] = await this.q(
-      `UPDATE reservations SET guest_name = $2, guest_email = $3, guest_phone = $4, notes = $5, source = $6, updated_at = now()
+      `UPDATE reservations SET guest_name = $2, guest_email = $3, guest_phone = $4, notes = $5, source = $6, guest_id = $7,
+              updated_at = now()
         WHERE id = $1 RETURNING id`,
       [id, dto.guestName?.trim() ?? cur.guestName,
         dto.guestEmail !== undefined ? this.email(dto.guestEmail) : cur.guestEmail,
         dto.guestPhone !== undefined ? this.phone(dto.guestPhone) : cur.guestPhone,
-        dto.notes !== undefined ? blankToNull(dto.notes) : cur.notes, dto.source ?? cur.source],
+        dto.notes !== undefined ? blankToNull(dto.notes) : cur.notes, dto.source ?? cur.source, guestId],
     );
     return this.get(row.id);
   }

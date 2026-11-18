@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { TenantContextService } from '@common/tenancy/tenant-context.service';
+import { rowsOf } from '@common/database/rows';
 import {
   CreatePolicyDto, CreateRatePlanDto, CreateSeasonDto, PutPriceDto, QuoteDto, UpdatePolicyDto, UpdateRatePlanDto,
   UpdateSeasonDto,
@@ -56,7 +57,7 @@ export class RatesService {
   constructor(private readonly tenant: TenantContextService) {}
 
   private q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
-    return this.tenant.getManager().query(sql, params);
+    return this.tenant.getManager().query(sql, params).then(rowsOf<T>);
   }
 
   /** Everything the rates screen needs for one property in one call. */

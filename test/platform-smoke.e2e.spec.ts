@@ -82,7 +82,7 @@ run('platform core smoke (database)', () => {
     });
 
     it('protected routes refuse an anonymous caller', async () => {
-      for (const p of ['/me/profile', '/settings/branding', '/api-keys', '/admin/agencies', '/admin/operators']) {
+      for (const p of ['/me/profile', '/settings/branding', '/api-keys', '/admin/agencies', '/admin/operators', '/guests', '/today']) {
         expect([p, (await e.call('GET', p)).status]).toEqual([p, 401]);
       }
     });
