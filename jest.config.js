@@ -12,6 +12,11 @@ module.exports = {
   // creeps past 512 MB is restarted between suites rather than growing until
   // V8 gives up.
   maxWorkers: '50%',
+  // DB-backed specs open connections and seed fixtures in beforeAll, often
+  // while other workers boot the whole Nest app. Jest's 5 s default timed a
+  // schema spec's setup out on a busy Windows machine; a slow hook is not a
+  // failed guarantee. A real lock wait still fails, just later.
+  testTimeout: 30_000,
   workerIdleMemoryLimit: '512MB',
   // Sets DB_AVAILABLE before collection so DB-backed specs skip visibly instead
   // of passing vacuously when Postgres is not running. See test/global-setup.js.

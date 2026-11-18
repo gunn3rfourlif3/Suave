@@ -48,7 +48,10 @@ export class PropertiesService {
   /** The property with its room types and rooms: everything the property screen needs in one call. */
   async getProperty(id: string) {
     const property = await this.findProperty(id);
-    const [roomTypes, rooms] = await Promise.all([this.listRoomTypes(id), this.listRooms(id)]);
+    // One after the other: both run on the request's single transaction
+    // connection, and pg refuses overlapping queries on one client (pg@9).
+    const roomTypes = await this.listRoomTypes(id);
+    const rooms = await this.listRooms(id);
     return { ...this.presentProperty(property), roomTypes, rooms };
   }
 

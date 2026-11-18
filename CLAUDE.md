@@ -40,6 +40,11 @@ policy (ENABLE and FORCE) **and** `GRANT … TO suave_app` in the same migration
 as the table. A table without the grant fails at runtime with "permission
 denied", never at build or typecheck.
 
+**One request, one connection.** Services run on the request transaction's
+single pg client, so never `Promise.all` queries through `TenantContextService`:
+pg warns today and pg@9 refuses overlapping queries on one client. Await them
+in turn. (Pool-level `DataSource` queries are fine in parallel.)
+
 **Platform-wide reads go through `SECURITY DEFINER` functions.** Outside a
 tenant context a direct `SELECT … FROM vendors` returns zero rows under RLS and
 reads like missing data, not missing access. **Quote camelCase columns in

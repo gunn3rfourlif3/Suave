@@ -62,14 +62,14 @@ export class RatesService {
   /** Everything the rates screen needs for one property in one call. */
   async forProperty(propertyId: string) {
     const property = await this.property(propertyId);
-    const [roomTypes, policies, plans, seasons, prices] = await Promise.all([
-      this.q(`SELECT id, name, code, max_occupancy AS "maxOccupancy" FROM room_types
-               WHERE property_id = $1 AND deleted_at IS NULL ORDER BY sort_order, name`, [propertyId]),
-      this.q(`SELECT ${POLICY_COLS} FROM cancellation_policies WHERE property_id = $1 AND deleted_at IS NULL ORDER BY name`, [propertyId]),
-      this.q(`SELECT ${PLAN_COLS} FROM rate_plans WHERE property_id = $1 AND deleted_at IS NULL ORDER BY sort_order, name`, [propertyId]),
-      this.q(`SELECT ${SEASON_COLS} FROM seasons WHERE property_id = $1 ORDER BY start_date, priority DESC, name`, [propertyId]),
-      this.q(`SELECT ${PRICE_COLS} FROM rate_prices WHERE property_id = $1`, [propertyId]),
-    ]);
+    // Sequential on purpose: every query shares the request's one transaction
+    // connection, and overlapping queries on one pg client are deprecated (pg@9 refuses them).
+    const roomTypes = await this.q(`SELECT id, name, code, max_occupancy AS "maxOccupancy" FROM room_types
+               WHERE property_id = $1 AND deleted_at IS NULL ORDER BY sort_order, name`, [propertyId]);
+    const policies = await this.q(`SELECT ${POLICY_COLS} FROM cancellation_policies WHERE property_id = $1 AND deleted_at IS NULL ORDER BY name`, [propertyId]);
+    const plans = await this.q(`SELECT ${PLAN_COLS} FROM rate_plans WHERE property_id = $1 AND deleted_at IS NULL ORDER BY sort_order, name`, [propertyId]);
+    const seasons = await this.q(`SELECT ${SEASON_COLS} FROM seasons WHERE property_id = $1 ORDER BY start_date, priority DESC, name`, [propertyId]);
+    const prices = await this.q(`SELECT ${PRICE_COLS} FROM rate_prices WHERE property_id = $1`, [propertyId]);
     return { property, roomTypes, policies, plans, seasons, prices: prices.map(presentPrice) };
   }
 
@@ -265,17 +265,16 @@ export class RatesService {
     if (dto.ratePlanId && !plans.length) throw new NotFoundException('Rate plan not found for this room type');
 
     const span = parseDate(dto.checkIn) !== null && parseDate(dto.checkOut) !== null;
-    const [seasons, prices, policies] = await Promise.all([
-      span
-        ? this.q<SeasonRule>(`SELECT ${SEASON_COLS} FROM seasons
-                               WHERE property_id = $1 AND start_date <= $3::date AND end_date >= $2::date`,
-            [rt.propertyId, dto.checkIn, dto.checkOut])
-        : Promise.resolve([] as SeasonRule[]),
-      this.q(`SELECT ${PRICE_COLS} FROM rate_prices WHERE room_type_id = $1 AND rate_plan_id = ANY($2::uuid[])`,
-        [rt.id, plans.map((p) => p.id)]),
-      this.q(`SELECT ${POLICY_COLS} FROM cancellation_policies WHERE id = ANY($1::uuid[])`,
-        [plans.map((p) => p.cancellationPolicyId).filter(Boolean)]),
-    ]);
+    // Sequential: one transaction connection (see forProperty).
+    const seasons = span
+      ? await this.q<SeasonRule>(`SELECT ${SEASON_COLS} FROM seasons
+                                   WHERE property_id = $1 AND start_date <= $3::date AND end_date >= $2::date`,
+          [rt.propertyId, dto.checkIn, dto.checkOut])
+      : [];
+    const prices = await this.q(`SELECT ${PRICE_COLS} FROM rate_prices WHERE room_type_id = $1 AND rate_plan_id = ANY($2::uuid[])`,
+      [rt.id, plans.map((p) => p.id)]);
+    const policies = await this.q(`SELECT ${POLICY_COLS} FROM cancellation_policies WHERE id = ANY($1::uuid[])`,
+      [plans.map((p) => p.cancellationPolicyId).filter(Boolean)]);
     const policyById = new Map<string, CancellationPolicyRule>(policies.map((p: any) => [p.id, p]));
     const today = todayIn(rt.timezone, now);
 
