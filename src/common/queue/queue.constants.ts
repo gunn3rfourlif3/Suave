@@ -7,7 +7,8 @@ export const JOB_SEND_NOTIFICATION = 'send-notification';
 export const QUEUE_RESERVATIONS = 'reservations';
 export const JOB_EXPIRE_HOLDS = 'expire-holds';
 
-// Day 9: nightly move from deferred revenue to accommodation income.
+// Day 9: the night audit; charges slept nights, moving prepayments from
+// deferred revenue into accommodation income.
 export const QUEUE_LEDGER = 'ledger';
 export const JOB_RECOGNISE_REVENUE = 'recognise-revenue';
 

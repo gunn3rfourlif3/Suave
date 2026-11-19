@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import dataSource from '../src/common/database/data-source';
 import { rowsOf } from '../src/common/database/rows';
+import { CHART } from '../src/modules/ledger/chart';
 
 /**
  * Demo seed: one property, "Kloof House", its staff logins, rooms, rates and a
@@ -304,6 +305,7 @@ async function main() {
 
   // ---- Guest profiles for the demo bookings (by email; occasions once per kind) ----
   let guests = 0;
+  let filled = 0;
   for (const d of DEMO_STAYS) {
     const g = DEMO_GUESTS[d.guest];
     if (!g) continue;
@@ -318,6 +320,7 @@ async function main() {
           WHERE r.vendor_id = $1 AND r.reference = $2 AND g.id = r.guest_id AND g.email IS NULL
           RETURNING g.id`,
         [vendor.id, d.ref, g.preferred ?? null, g.email, g.country ?? null, !!g.vip, g.vip ?? null, g.preferences ?? [], g.tags ?? []]);
+      if (profile) filled += 1;
     }
     if (!profile) {
       [profile] = await q<{ id: string }>(
@@ -338,7 +341,13 @@ async function main() {
       [vendor.id, d.ref, profile.id, g.email]);
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles`);
+  // ---- Chart of accounts (the API also creates it on first posting; here so the books page is never empty) ----
+  for (const a of Object.values(CHART)) {
+    await q(`INSERT INTO accounts (vendor_id, code, name, type) VALUES ($1, $2, $3, $4) ON CONFLICT (vendor_id, code) DO NOTHING`,
+      [vendor.id, a.code, a.name, a.type]);
+  }
+
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in`);
   await dataSource.destroy();
 }
 

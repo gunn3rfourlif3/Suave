@@ -63,7 +63,8 @@ run('reservations (database)', () => {
   afterAll(async () => {
     await e?.close();
     if (owner?.isInitialized) {
-      for (const t of ['reservation_events', 'reservations', 'rate_prices', 'seasons', 'rate_plans', 'cancellation_policies',
+      // Every booking now makes or joins a guest profile, which must go before its vendor.
+      for (const t of ['reservation_events', 'reservations', 'guest_consents', 'guest_occasions', 'guests', 'rate_prices', 'seasons', 'rate_plans', 'cancellation_policies',
         'rooms', 'room_types', 'properties', 'memberships']) {
         await owner.query(`DELETE FROM ${t} WHERE vendor_id = ANY($1)`, [vendors]);
       }

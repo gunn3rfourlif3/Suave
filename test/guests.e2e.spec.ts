@@ -167,8 +167,9 @@ run('guests and today (database)', () => {
     const edit = await e.call('PUT', `/guests/${thandi.id}/special`, { allergies: 'Shellfish, peanuts' }, tok.deskA);
     expect(edit.body.special).toEqual({ allergies: 'Shellfish, peanuts' });
 
+    // POST actions answer 201 throughout the API (as reservation status changes do).
     const out = await e.call('POST', `/guests/${thandi.id}/special/withdraw`, { note: 'Asked by email' }, tok.deskA);
-    expect(out.status).toBe(200);
+    expect(out.status).toBe(201);
     expect(out.body).toMatchObject({ special: null, specialConsentAt: null });
     expect(out.body.consents.map((c: any) => [c.purpose, c.granted])).toEqual([
       ['special_information', false], ['special_information', true],

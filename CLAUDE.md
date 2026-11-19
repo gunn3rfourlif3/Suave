@@ -26,7 +26,8 @@ src/                NestJS 11 API
                     rates (plans, seasons, cancellation policies, prices, quotes),
                     reservations (status machine, hold expiry job),
                     guests (profiles, occasions, consents, encrypted ID and care notes),
-                    today (the Today screen's single read)
+                    today (the Today screen's single read),
+                    ledger (chart of accounts, folios, the night audit job)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -86,6 +87,38 @@ savepoint, so the 23P01 becomes a 409 and the request transaction stays
 usable. Reservations are never deleted (no DELETE grant); they are cancelled.
 `expire_holds()` is SECURITY DEFINER and returns only a count; it runs from
 the BullMQ scheduler every minute and inline before every booking write.
+
+**Folios and the books are one write.** A folio posting and its ledger
+transaction are written together, under the folio's row lock
+(`FolioService.post`), with `ledger_entries.entity_ref = 'folio:<id>'`. The
+lines come from the pure `src/modules/ledger/folio.engine.ts`; don't hand-write
+ledger lines elsewhere. The model: payments credit **deferred revenue** (2100,
+the guest's money not yet earned); a night becomes income only when slept, when
+the night audit charges it to the **guest ledger** (1100) against accommodation
+income, VAT output and levy payable; every posting is then squared off so the
+guest ledger holds only what is owed and deferred revenue only what is paid
+ahead (their difference is the folio balance). Damage deposits sit in 2000 and
+never touch the balance. `folio_postings` is append-only (trigger + SELECT/
+INSERT grant); corrections are reversals, at most one per posting
+(`uq_folio_postings_reversed_once`). A night is charged once
+(`uq_folio_postings_night`); a reversed night is not re-charged by the job, so a
+corrected price goes on as an accommodation charge. Nights are spread from
+`total_cents` in the sold quote's proportions with cumulative rounding
+(`nightCharges`), so they add up to the stay to the cent. The chart's codes live
+in `chart.ts`; accounts are created per vendor on first posting (and by the
+Folios migration for vendors that existed then). `GET /reservations/:id/folio`
+returns `reconciled`: postings and ledger agree. `test/folio-engine.spec.ts`
+proves it over thousands of random folios; keep it passing.
+
+**The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
+with slept, uncharged nights through SECURITY DEFINER
+`revenue_recognition_due()` (property timezone decides "slept"), and charges
+each inside its own vendor's context via `TenantRunner`.
+
+**E2e specs need Postgres and a sharp binary for this OS.** The repo's
+`node_modules` is installed on Windows, so in a Linux VM every `*.e2e.spec.ts`
+fails to load `sharp` (via MediaModule) before it can even skip; that is the
+environment, not the code.
 
 **PII is encrypted at rest** with the `encryptedJson` transformer
 (`src/common/security/pii-crypto.ts`): ID and passport numbers, guests'

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import Drawer from './drawer';
+import FolioSection from './folio-section';
 import { Button, Field, Notice } from './ui';
 import { PropertyDetail } from '@/lib/inventory';
 import { rand } from '@/lib/rates';
@@ -95,6 +96,9 @@ export default function BookingPanel({
           </ul>
         </section>
       )}
+
+      {/* canOverride is owner-or-manager: the same people who may refund and reverse. */}
+      <FolioSection key={`${r.id}-${r.status}`} reservationId={r.id} canManageMoney={canOverride} />
 
       <section>
         <h3 className="text-[11px] uppercase tracking-[0.18em] text-muted">History</h3>

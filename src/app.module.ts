@@ -22,6 +22,7 @@ import { RatesModule } from './modules/rates/rates.module';
 import { ReservationsModule } from './modules/reservations/reservations.module';
 import { GuestsModule } from './modules/guests/guests.module';
 import { TodayModule } from './modules/today/today.module';
+import { LedgerModule } from './modules/ledger/ledger.module';
 
 // Swappable integrations
 import { NotificationProvidersModule } from './providers/notification/notification-providers.module';
@@ -51,6 +52,7 @@ import { StorageModule } from './providers/storage/storage.module';
     ReservationsModule,
     GuestsModule,
     TodayModule,
+    LedgerModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
