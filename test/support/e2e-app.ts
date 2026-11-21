@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as net from 'node:net';
 import { AppModule } from '../../src/app.module';
 import { SessionStore } from '@modules/auth/session-store.service';
@@ -83,7 +84,9 @@ export async function bootE2eApp(): Promise<E2eApp> {
     console.warn(`\n  ⚠ No Redis at ${redisUrl}: sessions use an in-memory store for this run. The Redis path is NOT exercised.\n`);
     builder = builder.overrideProvider(SessionStore).useValue(new MemorySessionStore());
   }
-  const app = (await builder.compile()).createNestApplication();
+  // As main.ts: raw bodies and a text parser, for the payment webhooks.
+  const app = (await builder.compile()).createNestApplication<NestExpressApplication>({ rawBody: true });
+  app.useBodyParser('text', { type: 'text/plain', limit: '256kb' });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   await app.listen(0, '127.0.0.1');
@@ -97,7 +100,7 @@ export async function bootE2eApp(): Promise<E2eApp> {
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     });
     const text = await res.text();
     let parsed: any = text;

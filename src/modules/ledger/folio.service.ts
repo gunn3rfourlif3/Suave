@@ -169,6 +169,40 @@ export class FolioService {
     return this.view(orig.reservationId);
   }
 
+  // ---- money moved through the card gateway (PaymentsService only) ----
+
+  /**
+   * Posts money the gateway has moved: a sale or capture coming in, a refund
+   * going out, as a payment or (for a damage hold) a deposit. No role check:
+   * the caller has already decided who may ask, and a webhook has no user.
+   * The folio's own rules still apply (a refund only out of credit).
+   */
+  async gatewayMovement(
+    reservationId: string,
+    m: { kind: 'payment' | 'refund' | 'deposit_held' | 'deposit_returned'; amountCents: number; description: string; externalRef: string | null },
+  ): Promise<string> {
+    const { folio } = await this.open(reservationId);
+    return this.post(folio, { kind: m.kind, amountCents: m.amountCents, vatCents: 0, levyCents: 0 },
+      { description: m.description, method: 'card', externalRef: m.externalRef });
+  }
+
+  /**
+   * What a card refund may give back right now: the folio's credit and the
+   * deposit held. Opens and locks the folio, so a refund checked here cannot
+   * race another posting before it is written.
+   */
+  async refundRoom(reservationId: string): Promise<{ creditCents: number; depositHeldCents: number }> {
+    const { folio } = await this.open(reservationId);
+    const state = await this.ledger.stateOf(ref(folio.id));
+    return { creditCents: Math.max(0, -balanceOf(state)), depositHeldCents: state.depositHeld };
+  }
+
+  /** What the guest still owes on the whole stay: nights to come plus the balance now. */
+  async outstanding(reservationId: string): Promise<number> {
+    const v = await this.view(reservationId);
+    return v.toComeCents + v.totals.balanceCents;
+  }
+
   /**
    * Charges every slept night not yet charged. The nightly job calls this for
    * each stay revenue_recognition_due() names; the front desk can run it too.

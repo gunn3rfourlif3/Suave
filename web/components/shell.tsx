@@ -20,7 +20,7 @@ const NAV: { href: string; label: string }[] = [
 ];
 
 /** Pages that render without a session and without the top bar. */
-const PUBLIC_PREFIXES = ['/login'];
+const PUBLIC_PREFIXES = ['/login', '/pay'];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? '/';

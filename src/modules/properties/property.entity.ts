@@ -1,5 +1,6 @@
 import { Entity, Column } from 'typeorm';
 import { TenantEntity } from '@common/base.entity';
+import { centsTransformer } from '@common/database/cents.transformer';
 
 export const PROPERTY_TYPES = ['boutique_hotel', 'villa', 'guesthouse', 'short_term_rental'] as const;
 export type PropertyType = (typeof PROPERTY_TYPES)[number];
@@ -30,5 +31,9 @@ export class Property extends TenantEntity {
   @Column({ name: 'check_out_time', type: 'time', default: '10:00' }) checkOutTime: string;
   /** Tourism levy in basis points (100 = 1%), on accommodation excluding VAT. 0 = none. */
   @Column({ name: 'tourism_levy_bps', type: 'int', default: 0 }) tourismLevyBps: number;
+  /** Share of the stay asked as a deposit, in basis points (5000 = 50%). 0 = none. */
+  @Column({ name: 'deposit_bps', type: 'int', default: 0 }) depositBps: number;
+  /** Pre-authorised on the guest's card for damage, VAT not applicable (it is not a sale). 0 = none. */
+  @Column({ name: 'damage_hold_cents', type: 'bigint', default: 0, transformer: centsTransformer }) damageHoldCents: number;
   @Column({ type: 'text', default: 'active' }) status: 'active' | 'archived';
 }

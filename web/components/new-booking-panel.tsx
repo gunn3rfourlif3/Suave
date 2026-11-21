@@ -33,6 +33,10 @@ export default function NewBookingPanel({
   const [status, setStatus] = useState<NewReservation['status']>('confirmed');
   const [holdHours, setHoldHours] = useState(48);
   const [override, setOverride] = useState(false);
+  // The property's own terms decide what is asked for by default.
+  const [askDeposit, setAskDeposit] = useState((property.depositBps ?? 0) > 0);
+  const [askGuarantee, setAskGuarantee] = useState(false);
+  const [askHold, setAskHold] = useState(false);
   const [quote, setQuote] = useState<QuoteResult | null>(null);
   const [quoteErr, setQuoteErr] = useState('');
   const [err, setErr] = useState('');
@@ -66,6 +70,11 @@ export default function NewBookingPanel({
         roomId, ratePlanId: ratePlanId || undefined, checkIn, checkOut, adults, children, guestName: guestName.trim(),
         guestEmail: guestEmail.trim() || null, guestPhone: guestPhone.trim() || null, notes: notes.trim() || null, source, status,
         ...(status === 'hold' ? { holdHours } : {}), ...(override ? { override: true } : {}),
+        ...(status !== 'enquiry' ? { payments: [
+          ...(askDeposit && (property.depositBps ?? 0) > 0 ? ['deposit' as const] : []),
+          ...(askGuarantee ? ['guarantee' as const] : []),
+          ...(askHold && (property.damageHoldCents ?? 0) > 0 ? ['damage_hold' as const] : []),
+        ] } : {}),
       });
       onCreated(r);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -143,6 +152,28 @@ export default function NewBookingPanel({
           </Field>
         )}
         {status === 'enquiry' && <p className="text-sm text-muted">An enquiry is pencilled in and does not hold the room.</p>}
+        {status !== 'enquiry' && (
+          <fieldset className="space-y-2">
+            <legend className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">Ask the guest by card</legend>
+            {(property.depositBps ?? 0) > 0 && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={askDeposit} onChange={(e) => setAskDeposit(e.target.checked)} />
+                Deposit of {property.depositBps / 100}%{quote ? ` (${rand(Math.round((quote.totalCents * property.depositBps) / 10_000))})` : ''}
+              </label>
+            )}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={askGuarantee} onChange={(e) => setAskGuarantee(e.target.checked)} />
+              Card guarantee for the stay (held, not taken)
+            </label>
+            {(property.damageHoldCents ?? 0) > 0 && (
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={askHold} onChange={(e) => setAskHold(e.target.checked)} />
+                Damage hold of {rand(property.damageHoldCents)} (held, not taken)
+              </label>
+            )}
+            <p className="text-xs text-muted">Each makes a payment link to send the guest from the booking.</p>
+          </fieldset>
+        )}
         <Field label="Notes" htmlFor="nb-notes"><textarea id="nb-notes" className="input min-h-[80px]" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} /></Field>
         <div className="flex gap-3">
           <Button type="submit" loading={busy} disabled={!guestName.trim() || nights < 1 || blocked}>Save booking</Button>

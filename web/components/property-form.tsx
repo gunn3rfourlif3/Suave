@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Button, Field, Notice } from './ui';
+import { parseRand, randInput } from '@/lib/rates';
 import { Address, Property, PropertyInput, PROPERTY_TYPES, PropertyType } from '@/lib/inventory';
 
 /** The property's own details: what goes on confirmations and the booking site. */
@@ -10,6 +11,7 @@ export default function PropertyForm({
   const [p, setP] = useState<Property>(initial);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [hold, setHold] = useState(randInput(initial.damageHoldCents ?? 0));
   const set = (patch: Partial<Property>) => setP({ ...p, ...patch });
   const setAddr = (patch: Partial<Address>) => setP({ ...p, address: { ...p.address, ...patch } });
 
@@ -21,6 +23,7 @@ export default function PropertyForm({
         name: p.name.trim(), type: p.type, description: p.description?.trim() || null, address: p.address,
         email: p.email?.trim() || null, phone: p.phone?.trim() || null,
         checkInTime: p.checkInTime, checkOutTime: p.checkOutTime, tourismLevyBps: p.tourismLevyBps ?? 0,
+        depositBps: p.depositBps ?? 0, damageHoldCents: hold.trim() === '' || hold.trim() === '0' ? 0 : parseRand(hold) ?? 0,
       });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -73,6 +76,13 @@ export default function PropertyForm({
         <Field label="Tourism levy (%)" htmlFor="pf-levy" hint="Added on top of the room rate excluding VAT. TOMSA is 1. 0 for none.">
           <input id="pf-levy" type="number" min={0} max={10} step={0.01} className="input" value={(p.tourismLevyBps ?? 0) / 100}
             onChange={(e) => set({ tourismLevyBps: Math.round((Number(e.target.value) || 0) * 100) })} />
+        </Field>
+        <Field label="Deposit (% of the stay)" htmlFor="pf-dep" hint="Asked for by card when a booking is made. 0 for none.">
+          <input id="pf-dep" type="number" min={0} max={100} step={1} className="input" value={(p.depositBps ?? 0) / 100}
+            onChange={(e) => set({ depositBps: Math.min(10_000, Math.max(0, Math.round((Number(e.target.value) || 0) * 100))) })} />
+        </Field>
+        <Field label="Damage hold (R)" htmlFor="pf-hold" hint="Held on the guest's card, not taken. Released after check-out. 0 for none.">
+          <input id="pf-hold" className="input" inputMode="decimal" value={hold} onChange={(e) => setHold(e.target.value)} />
         </Field>
       </div>
       <div className="flex gap-3">

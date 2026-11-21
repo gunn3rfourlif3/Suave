@@ -92,6 +92,8 @@ export class PropertiesService {
     if (dto.checkOutTime !== undefined) p.checkOutTime = dto.checkOutTime;
     if (dto.status !== undefined) p.status = dto.status;
     if (dto.tourismLevyBps !== undefined) p.tourismLevyBps = dto.tourismLevyBps;
+    if (dto.depositBps !== undefined) p.depositBps = dto.depositBps;
+    if (dto.damageHoldCents !== undefined) p.damageHoldCents = dto.damageHoldCents;
     await repo.save(p);
     return this.presentProperty(await this.findProperty(id));
   }
@@ -289,6 +291,8 @@ export class PropertiesService {
       checkInTime: hhmm(p.checkInTime),
       checkOutTime: hhmm(p.checkOutTime),
       tourismLevyBps: p.tourismLevyBps ?? 0,
+      depositBps: p.depositBps ?? 0,
+      damageHoldCents: Number(p.damageHoldCents ?? 0),
       status: p.status,
     };
   }

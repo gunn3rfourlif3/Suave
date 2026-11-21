@@ -25,6 +25,10 @@ export interface Property {
   phone: string | null; timezone: string; checkInTime: string; checkOutTime: string; status: 'active' | 'archived';
   /** Basis points: 100 = 1%. */
   tourismLevyBps: number;
+  /** Share of the stay asked as a deposit, basis points (5000 = 50%). */
+  depositBps: number;
+  /** Held on the guest's card for damage, cents. */
+  damageHoldCents: number;
 }
 
 export interface RoomType {

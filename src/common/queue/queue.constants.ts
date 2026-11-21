@@ -12,6 +12,10 @@ export const JOB_EXPIRE_HOLDS = 'expire-holds';
 export const QUEUE_LEDGER = 'ledger';
 export const JOB_RECOGNISE_REVENUE = 'recognise-revenue';
 
+// Day 10: closes unused payment links and releases card holds on lapsed bookings.
+export const QUEUE_PAYMENTS = 'payments';
+export const JOB_RELEASE_PAYMENTS = 'release-payments';
+
 // Day 16: POPIA retention purges.
 export const QUEUE_RETENTION = 'retention';
 export const JOB_PURGE_EXPIRED_PII = 'purge-expired-pii';

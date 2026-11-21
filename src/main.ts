@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { LoggingInterceptor } from './common/observability/logging.interceptor';
@@ -13,7 +14,10 @@ async function bootstrap() {
   validateEnv();
 
   // rawBody:true exposes req.rawBody (exact bytes) for webhook HMAC verification.
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  // Peach's webhooks arrive as hex text, not JSON; without a text parser
+  // there is no raw body to decrypt.
+  app.useBodyParser('text', { type: 'text/plain', limit: '256kb' });
 
   // CORS is resolved PER REQUEST, not fixed at boot: CORS_ORIGINS first, then
   // any host an active vendor claims. An agency's domain therefore starts

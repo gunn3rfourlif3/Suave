@@ -27,9 +27,10 @@ src/                NestJS 11 API
                     reservations (status machine, hold expiry job),
                     guests (profiles, occasions, consents, encrypted ID and care notes),
                     today (the Today screen's single read),
-                    ledger (chart of accounts, folios, the night audit job)
+                    ledger (chart of accounts, folios, the night audit job),
+                    payments (card links, holds, captures, refunds, webhooks)
                     (+ hospitality modules as the plan adds them)
-  providers/        notification (cascade), storage
+  providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
 test/               Jest specs
 docs/               BUILD_PLAN.md and design notes
@@ -109,6 +110,30 @@ in `chart.ts`; accounts are created per vendor on first posting (and by the
 Folios migration for vendors that existed then). `GET /reservations/:id/folio`
 returns `reconciled`: postings and ledger agree. `test/folio-engine.spec.ts`
 proves it over thousands of random folios; keep it passing.
+
+**Card money reaches the folio only when it moves.** `payments` holds each
+request (a link the guest opens at `/pay/<token>` on the web app) and
+`payment_events` is its append-only history. A deposit or balance is a sale:
+on success it posts a folio payment. A card guarantee or damage hold is a
+pre-authorisation: nothing is posted until it is captured (a guarantee then
+posts a payment, a damage hold a deposit held), and a release posts nothing,
+because nothing ever moved. Rules are pure in
+`src/modules/payments/payment.rules.ts` (`test/payment-rules.spec.ts`); card
+refunds are bounded by the folio's credit (or deposit held), checked under the
+folio lock before the gateway is called. Outcomes arrive from the guest's
+browser and from the webhook; each gateway transaction is applied once
+(`uq_payment_events_applied`), so replays and duplicates do nothing. A gateway
+refusal is answered with `outcome: 'failed'`, not thrown, so its event is kept.
+The payment webhook fails closed (no secret, nothing accepted); do not use the
+copied `WebhookSignatureGuard` for money, it skips verification when its
+secret is unset. Cancelling a booking closes its links and releases holds
+unless `releaseHolds: false`; a no-show keeps them. `PaymentReleaseProcessor`
+(every 5 min) closes unused links and releases holds on lapsed provisional
+bookings through SECURITY DEFINER `expire_payment_links()` and
+`authorizations_to_release()`. Gateways: `PAYMENT_PROVIDER=dev` (no network;
+amounts ending in 51 cents decline; refused in production) or `peach`
+(COPYandPAY + CP/RV/RF; sandbox host only unless `PEACH_MODE=live` in
+production). Never live keys in the repo or `.env.example`.
 
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER

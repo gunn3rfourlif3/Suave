@@ -1,7 +1,8 @@
 import { Type } from 'class-transformer';
 import {
-  IsBoolean, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
+  ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min,
 } from 'class-validator';
+import { PURPOSES, Purpose } from '../payments/payment.rules';
 import { INITIAL_STATUSES, InitialStatus, ReservationStatus, STATUSES } from './reservation-status';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -30,6 +31,12 @@ export class CreateReservationDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10_000_000_000) totalCents?: number;
   /** Sell despite rate restrictions (minimum stay, closed to arrival…). Owners and managers only. */
   @IsOptional() @IsBoolean() override?: boolean;
+  /**
+   * Card payments to ask the guest for as the booking is made (a deposit, a
+   * card guarantee, a damage hold), each at the property's default amount.
+   * Not for enquiries.
+   */
+  @IsOptional() @IsArray() @ArrayUnique() @IsIn(PURPOSES, { each: true }) payments?: Purpose[];
 }
 
 /** Guest details and notes: nothing that changes the room, the nights or the price. */
@@ -60,6 +67,8 @@ export class StatusDto {
   @IsIn(STATUSES) to: ReservationStatus;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(336) holdHours?: number;
+  /** On cancelling: release card holds (default). False keeps a guarantee to charge a cancellation fee. */
+  @IsOptional() @IsBoolean() releaseHolds?: boolean;
 }
 
 export class ListReservationsDto {

@@ -215,6 +215,10 @@ async function main() {
 
   // ---- Rates: policies, plans, seasons, prices (natural keys: names; prices are written once per cell, so a re-seed never overwrites an owner's edits) ----
   await q(`UPDATE properties SET tourism_levy_bps = $2 WHERE id = $1`, [property.id, RATES.levyBps]);
+  // Day 10: half the stay as a deposit and a R2 000 damage hold, set once so an owner's own terms survive a re-seed.
+  await q(
+    `UPDATE properties SET deposit_bps = 5000, damage_hold_cents = 200000
+      WHERE id = $1 AND deposit_bps = 0 AND damage_hold_cents = 0`, [property.id]);
   const policyIds: Record<string, string> = {};
   for (const p of RATES.policies) {
     let [row] = await q<{ id: string }>(

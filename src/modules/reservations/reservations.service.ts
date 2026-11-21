@@ -6,6 +6,7 @@ import { rowsOf } from '@common/database/rows';
 import { isE164, toE164 } from '@common/phone/e164';
 import { RatesService, todayIn } from '../rates/rates.service';
 import { GuestsService } from '../guests/guests.service';
+import { PaymentsService } from '../payments/payments.service';
 import { formatDate, nightsBetween, parseDate, Quote } from '../rates/quote.engine';
 import {
   ACTIVE_STATUSES, changeProblem, InitialStatus, isActive, makeReference, ReservationStatus, STATUS_LABELS,
@@ -53,6 +54,7 @@ export class ReservationsService {
     private readonly tenant: TenantContextService,
     private readonly rates: RatesService,
     private readonly guests: GuestsService,
+    private readonly payments: PaymentsService,
   ) {}
 
   private q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -144,6 +146,12 @@ export class ReservationsService {
         this.userId(), guestId],
     ));
     await this.event(row.id, { kind: 'status', from: null, to: status, note: dto.override ? 'Sold with restrictions overridden' : null });
+    if (dto.payments?.length) {
+      if (status === 'enquiry') throw new BadRequestException('An enquiry takes no payments. Hold or confirm it first.');
+      // In the same transaction: a booking whose deposit could not be asked
+      // for is not saved half-done.
+      for (const purpose of dto.payments) await this.payments.request(row.id, { purpose });
+    }
     return this.get(row.id);
   }
 
@@ -248,7 +256,8 @@ export class ReservationsService {
       [id, dto.to, hours, blankToNull(dto.reason)],
     ));
     await this.event(id, { kind: 'status', from: cur.status, to: dto.to, note: blankToNull(dto.reason) });
-    return this.get(id);
+    const warnings = await this.payments.onReservationStatus(id, dto.to, { releaseHolds: dto.releaseHolds !== false });
+    return { ...(await this.get(id)), warnings };
   }
 
   // ---- helpers ----

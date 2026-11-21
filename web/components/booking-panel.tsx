@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import Drawer from './drawer';
 import FolioSection from './folio-section';
+import PaymentsSection from './payments-section';
 import { Button, Field, Notice } from './ui';
 import { PropertyDetail } from '@/lib/inventory';
 import { rand } from '@/lib/rates';
@@ -27,13 +28,19 @@ export default function BookingPanel({
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<'view' | 'stay' | 'guest' | 'cancel'>('view');
+  // Bumped when card money moves, so the folio below reloads with it.
+  const [moneyVersion, setMoneyVersion] = useState(0);
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   const load = useCallback(() => reservations.get(id).then(setR).catch((e) => setErr(e.message)), [id]);
   useEffect(() => { setMode('view'); setErr(''); load(); }, [load]);
 
-  const run = async (fn: () => Promise<ReservationDetail>) => {
-    setErr(''); setBusy(true);
-    try { setR(await fn()); setMode('view'); onChanged(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  const run = async (fn: () => Promise<ReservationDetail & { warnings?: string[] }>) => {
+    setErr(''); setWarnings([]); setBusy(true);
+    try {
+      const next = await fn();
+      setR(next); setWarnings(next.warnings ?? []); setMode('view'); setMoneyVersion((n) => n + 1); onChanged();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
   if (!r) return <Drawer title="Booking" onClose={onClose}>{err ? <Notice>{err}</Notice> : <p className="text-sm text-muted">Loading…</p>}</Drawer>;
@@ -44,6 +51,7 @@ export default function BookingPanel({
   return (
     <Drawer kicker={`${r.reference} · ${r.roomName}`} title={r.guestName} onClose={onClose}>
       {err && <Notice>{err}</Notice>}
+      {warnings.map((w) => <Notice key={w}>{w}</Notice>)}
       <div className="flex flex-wrap items-center gap-3">
         <span className={`px-3 py-1 text-[11px] uppercase tracking-[0.16em] ${STATUS_BAR[r.status]}`}>{STATUS_LABELS[r.status]}</span>
         {r.status === 'hold' && r.holdExpiresAt && <span className="text-sm text-muted">until {when(r.holdExpiresAt)}</span>}
@@ -81,7 +89,8 @@ export default function BookingPanel({
         </div>
       )}
 
-      {mode === 'cancel' && <CancelForm busy={busy} onBack={() => setMode('view')} onCancel={(reason) => run(() => reservations.status(r.id, 'cancelled', { reason }))} />}
+      {mode === 'cancel' && <CancelForm busy={busy} canKeepHolds={canOverride} onBack={() => setMode('view')}
+        onCancel={(reason, releaseHolds) => run(() => reservations.status(r.id, 'cancelled', { reason, releaseHolds }))} />}
       {mode === 'stay' && <StayForm r={r} property={property} today={today} canOverride={canOverride} busy={busy} onBack={() => setMode('view')}
         onSave={(b) => run(() => reservations.change(r.id, b))} />}
       {mode === 'guest' && <GuestForm r={r} busy={busy} onBack={() => setMode('view')} onSave={(b) => run(() => reservations.update(r.id, b))} />}
@@ -98,7 +107,8 @@ export default function BookingPanel({
       )}
 
       {/* canOverride is owner-or-manager: the same people who may refund and reverse. */}
-      <FolioSection key={`${r.id}-${r.status}`} reservationId={r.id} canManageMoney={canOverride} />
+      <PaymentsSection key={`pay-${r.id}-${r.status}`} reservationId={r.id} canManageMoney={canOverride} onMoneyMoved={() => setMoneyVersion((n) => n + 1)} />
+      <FolioSection key={`${r.id}-${r.status}-${moneyVersion}`} reservationId={r.id} canManageMoney={canOverride} />
 
       <section>
         <h3 className="text-[11px] uppercase tracking-[0.18em] text-muted">History</h3>
@@ -119,14 +129,23 @@ export default function BookingPanel({
   );
 }
 
-function CancelForm({ busy, onBack, onCancel }: { busy: boolean; onBack: () => void; onCancel: (reason: string) => void }) {
+function CancelForm({ busy, canKeepHolds, onBack, onCancel }: {
+  busy: boolean; canKeepHolds: boolean; onBack: () => void; onCancel: (reason: string, releaseHolds: boolean) => void;
+}) {
   const [reason, setReason] = useState('');
+  const [release, setRelease] = useState(true);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onCancel(reason.trim()); }} className="space-y-4 border border-line p-5">
+    <form onSubmit={(e) => { e.preventDefault(); onCancel(reason.trim(), release); }} className="space-y-4 border border-line p-5">
       <Field label="Why is it cancelled?" htmlFor="bc-reason" hint="Kept on the booking's history.">
         <input id="bc-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} autoFocus />
       </Field>
-      <p className="text-sm text-muted">The room is released at once. Any cancellation charge is listed under “If cancelled”.</p>
+      <p className="text-sm text-muted">The room is released at once, and unused payment links close. Any cancellation charge is listed under “If cancelled”.</p>
+      {canKeepHolds && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} />
+          Release card holds (untick to keep a guarantee and charge a cancellation fee)
+        </label>
+      )}
       <div className="flex gap-3">
         <Button type="submit" loading={busy}>Cancel booking</Button>
         <Button type="button" variant="quiet" onClick={onBack}>Keep it</Button>

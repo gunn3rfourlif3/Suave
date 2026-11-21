@@ -85,6 +85,14 @@ run('platform core smoke (database)', () => {
       for (const p of ['/me/profile', '/settings/branding', '/api-keys', '/admin/agencies', '/admin/operators', '/guests', '/today']) {
         expect([p, (await e.call('GET', p)).status]).toEqual([p, 401]);
       }
+      // Card payments: the desk's routes need a session; the guest's page and
+      // the gateway's webhook do not, and refuse what they cannot verify.
+      const nobody = '00000000-0000-4000-8000-000000000000';
+      expect((await e.call('GET', `/reservations/${nobody}/payments`)).status).toBe(401);
+      expect((await e.call('POST', `/payments/${nobody}/refund`, { amountCents: 1, reason: 'x' })).status).toBe(401);
+      expect((await e.call('GET', '/pay/this-token-does-not-exist-anywhere-at-all-0000')).status).toBe(404);
+      // 503 when the webhook secret is not configured at all: refused either way.
+      expect([401, 503]).toContain((await e.call('POST', '/webhooks/payments/dev', '{}')).status);
     });
   });
 

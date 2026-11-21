@@ -40,9 +40,16 @@ export function validateEnv(): void {
   if (channels.filter((c) => ready[c]).length === 0) {
     (isProd ? errors : warns).push(`OTP delivery cascade [${channels.join(',')}] has no configured provider — set SMTP_HOST or SENDGRID_API_KEY (email), WHATSAPP_TOKEN + WHATSAPP_PHONE_ID (whatsapp), or TWILIO_ACCOUNT_SID (sms)`);
   }
-  // Webhooks are unauthenticated without their signing secrets.
-  for (const s of ['PEACH_WEBHOOK_SECRET']) {
-    if (!process.env[s]) warns.push(`${s} unset — webhook signature verification is skipped`);
+  // Card payments. The payment webhook fails closed (it refuses everything
+  // without its secret), so a missing secret means payments that never
+  // confirm, not payments that confirm unverified.
+  const gateway = (process.env.PAYMENT_PROVIDER ?? (isProd ? 'peach' : 'dev')).toLowerCase();
+  if (gateway === 'peach' && !/^[0-9a-f]{64}$/i.test(process.env.PEACH_WEBHOOK_SECRET ?? '')) {
+    (isProd ? errors : warns).push('PEACH_WEBHOOK_SECRET must be the 64-character hex key from the Peach dashboard; payment webhooks are refused without it');
+  }
+  if (gateway === 'dev' && isProd) errors.push('PAYMENT_PROVIDER=dev approves every card and is refused in production');
+  if (isProd && !/^https:\/\//.test(process.env.WEB_BASE ?? '')) {
+    errors.push('WEB_BASE must be the https address of the web app: guests\' payment links are built from it');
   }
   if (isProd && !process.env.CORS_ORIGINS) {
     errors.push('CORS_ORIGINS must list the allowed browser origins in production');

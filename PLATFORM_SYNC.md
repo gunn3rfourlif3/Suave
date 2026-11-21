@@ -190,3 +190,17 @@ New: `web/lib/brand-server.ts` (server-side theme fetch by Host; PMS0.3 has no
 equivalent and renders a generic brand until the client fetch lands, which may
 be worth carrying back).
 
+
+## Copied 2026-11-20 from PMS0.3 @ `49937fb` (Day 10, payments)
+
+| File | From PMS0.3 | Status | Notes |
+|---|---|---|---|
+| `src/providers/payment/payment-provider.interface.ts` | same path | adapted | Integer cents, not rands; adds authorise, capture, void, refund, checkout result and webhook verification; no payouts (Phase 2). The idea of `refund-provider.interface.ts` (refund as a capability) is folded in: Suave has one card gateway and it refunds |
+| `src/providers/payment/peach.provider.ts` | same path | adapted | Rewritten around COPYandPAY checkouts (DB/PA) and server-to-server CP/RV/RF; sandbox-only unless `PEACH_MODE=live` in production; PMS0.3's version is a checkout-only stub |
+| `src/providers/payment/payment.module.ts` | same path | adapted | Peach or dev only; refuses dev in production and Peach without credentials |
+
+New, no PMS0.3 equivalent: `src/providers/payment/peach-protocol.ts` (amounts,
+ACI result codes, AES-256-GCM webhook decryption, live-host guard),
+`src/providers/payment/dev.provider.ts`. PMS0.3 has no Peach webhook
+decryption yet; `peach-protocol.ts` may be worth carrying back if Locare ever
+switches its collection rail to Peach.

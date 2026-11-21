@@ -31,6 +31,8 @@ export interface NewReservation {
   roomId: string; ratePlanId?: string; checkIn: string; checkOut: string; adults: number; children: number;
   guestName: string; guestEmail?: string | null; guestPhone?: string | null; notes?: string | null; source: Source;
   status: 'enquiry' | 'hold' | 'confirmed'; holdHours?: number; override?: boolean;
+  /** Card payments to ask the guest for as the booking is made. */
+  payments?: Array<'deposit' | 'guarantee' | 'damage_hold'>;
 }
 
 export interface StayChange { roomId?: string; checkIn?: string; checkOut?: string; adults?: number; children?: number; keepPrice?: boolean; override?: boolean }
@@ -46,6 +48,6 @@ export const reservations = {
   update: (id: string, b: Partial<Pick<Reservation, 'guestName' | 'guestEmail' | 'guestPhone' | 'notes' | 'source'>>) =>
     req<ReservationDetail>(`/reservations/${id}`, json('PATCH', b)),
   change: (id: string, b: StayChange) => req<ReservationDetail>(`/reservations/${id}/change`, json('POST', b)),
-  status: (id: string, to: ReservationStatus, extra: { reason?: string; holdHours?: number } = {}) =>
-    req<ReservationDetail>(`/reservations/${id}/status`, json('POST', { to, ...extra })),
+  status: (id: string, to: ReservationStatus, extra: { reason?: string; holdHours?: number; releaseHolds?: boolean } = {}) =>
+    req<ReservationDetail & { warnings?: string[] }>(`/reservations/${id}/status`, json('POST', { to, ...extra })),
 };
