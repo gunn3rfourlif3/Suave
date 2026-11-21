@@ -21,6 +21,8 @@ const NAV: { href: string; label: string }[] = [
 
 /** Pages that render without a session and without the top bar. */
 const PUBLIC_PREFIXES = ['/login', '/pay'];
+/** Pages for a signed-in user that render without the top bar: printable documents. */
+const BARE_PREFIXES = ['/print'];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? '/';
@@ -39,6 +41,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   if (isPublic) return <>{children}</>;
   if (!signedIn) return <div className="min-h-screen bg-bg" />;
+  if (BARE_PREFIXES.some((p) => pathname.startsWith(`${p}/`))) return <>{children}</>;
 
   const actor = claims()?.act;
   const signOut = async () => {

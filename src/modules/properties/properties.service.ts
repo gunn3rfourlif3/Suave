@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { INVOICE_PREFIX, isVatNumber } from '../billing/invoice.rules';
 import { TenantContextService } from '@common/tenancy/tenant-context.service';
 import { isE164, toE164 } from '@common/phone/e164';
 import { Property } from './property.entity';
@@ -94,6 +95,18 @@ export class PropertiesService {
     if (dto.tourismLevyBps !== undefined) p.tourismLevyBps = dto.tourismLevyBps;
     if (dto.depositBps !== undefined) p.depositBps = dto.depositBps;
     if (dto.damageHoldCents !== undefined) p.damageHoldCents = dto.damageHoldCents;
+    if (dto.legalName !== undefined) p.legalName = blankToNull(dto.legalName) ?? null;
+    if (dto.registrationNumber !== undefined) p.registrationNumber = blankToNull(dto.registrationNumber) ?? null;
+    if (dto.vatNumber !== undefined) {
+      const vat = blankToNull(dto.vatNumber)?.replace(/\s+/g, '') ?? null;
+      if (vat && !isVatNumber(vat)) throw new BadRequestException('A South African VAT number is 10 digits and starts with 4.');
+      p.vatNumber = vat;
+    }
+    if (dto.invoicePrefix !== undefined) {
+      const prefix = blankToNull(dto.invoicePrefix)?.toUpperCase() ?? null;
+      if (prefix && !INVOICE_PREFIX.test(prefix)) throw new BadRequestException('An invoice prefix is up to 8 letters or digits.');
+      p.invoicePrefix = prefix;
+    }
     await repo.save(p);
     return this.presentProperty(await this.findProperty(id));
   }
@@ -293,6 +306,10 @@ export class PropertiesService {
       tourismLevyBps: p.tourismLevyBps ?? 0,
       depositBps: p.depositBps ?? 0,
       damageHoldCents: Number(p.damageHoldCents ?? 0),
+      legalName: p.legalName ?? null,
+      vatNumber: p.vatNumber ?? null,
+      registrationNumber: p.registrationNumber ?? null,
+      invoicePrefix: p.invoicePrefix ?? null,
       status: p.status,
     };
   }

@@ -28,7 +28,8 @@ src/                NestJS 11 API
                     guests (profiles, occasions, consents, encrypted ID and care notes),
                     today (the Today screen's single read),
                     ledger (chart of accounts, folios, the night audit job),
-                    payments (card links, holds, captures, refunds, webhooks)
+                    payments (card links, holds, captures, refunds, webhooks),
+                    billing (checkout, settling, tax invoices, credit notes, receipts)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -134,6 +135,44 @@ bookings through SECURITY DEFINER `expire_payment_links()` and
 amounts ending in 51 cents decline; refused in production) or `peach`
 (COPYandPAY + CP/RV/RF; sandbox host only unless `PEACH_MODE=live` in
 production). Never live keys in the repo or `.env.example`.
+
+**Checkout settles the folio, and a settled folio is closed.**
+`POST /reservations/:id/checkout` (BillingService) is one transaction: charge
+every night of the stay (early leavers too; shorten the stay first to give
+nights back), take the payment and deposit decision it was given, refuse if
+the guest still owes (unless an owner/manager passes `leaveBalanceOpen`),
+then close unpaid links and release card holds (gateway calls come after
+every refusal, because they cannot roll back), mark the stay `checked_out`,
+and settle. Settling needs a departed/cancelled/no-show stay with balance 0
+and no deposit held (`settleProblems` in `src/modules/billing/invoice.rules.ts`);
+credit or a deposit still held leaves the folio open with the reason. A
+settled folio refuses postings (`FolioService.post`) except card money the
+gateway has moved, which reopens it; owners and managers reopen by hand
+(`POST …/folio/reopen`, logged on the booking's history). The web's "Check
+out" button goes to the checkout panel; the bare status route still accepts
+`checked_out` but settles nothing, so don't build on it.
+
+**Invoices are immutable and numbered without gaps.** `invoices` is
+append-only (trigger + SELECT/INSERT grant); a wrong one is cancelled by a
+credit note naming it (`credits_id`, once, same folio) and a new invoice
+follows. Settling again reuses the live invoice when its lines, totals and
+recipient are unchanged (`sameContent`), so repeat settles issue nothing.
+Numbers are `<prefix>-INV-00001` / `<prefix>-CN-00001` per property, from
+`invoice_sequences` bumped in the same transaction (a rolled-back checkout
+gives its number back). The document is stored whole (`invoices.document`)
+so a later change to the property's name or VAT number never rewrites one.
+"Tax invoice" only when the property has a VAT number (`properties.vat_number`,
+10 digits starting with 4); otherwise "Invoice". The tourism levy is its own
+line with no VAT. Lines come from the pure `invoiceContent()` over the
+folio's postings (a reversed posting and its reversal are both left off);
+`test/invoice-rules.spec.ts` proves invoice totals and balance agree with the
+folio over thousands of random folios. Invoices, credit notes and receipts
+render through `src/modules/billing/document.render.ts`, one HTML that is both
+the email body and the printed page (tables, inline styles, `esc()` on
+everything a person typed). Every email attempt is recorded in
+`document_deliveries` (accepted or the error); a failed email never undoes a
+checkout. The web shows documents at `/print/invoice/<id>` and
+`/print/receipt/<postingId>` in a sandboxed, script-less iframe.
 
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER

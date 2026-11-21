@@ -29,6 +29,11 @@ export interface Property {
   depositBps: number;
   /** Held on the guest's card for damage, cents. */
   damageHoldCents: number;
+  /** The supplier on tax invoices. */
+  legalName?: string | null;
+  vatNumber?: string | null;
+  registrationNumber?: string | null;
+  invoicePrefix?: string | null;
 }
 
 export interface RoomType {

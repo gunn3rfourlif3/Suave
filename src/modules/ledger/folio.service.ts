@@ -18,12 +18,12 @@ const CHARGEABLE = ['hold', 'confirmed', 'checked_in', 'checked_out'];
 const IN_HOUSE_OR_DONE = ['checked_in', 'checked_out'];
 const METHOD_LABELS: Record<string, string> = { cash: 'Cash', eft: 'EFT', card: 'Card', ota: 'Paid via channel', other: 'Other' };
 
-interface StayRow {
+export interface StayRow {
   id: string; reference: string; status: string; propertyId: string; checkIn: string; checkOut: string;
   totalCents: string; quote: Quote | null; guestName: string; roomName: string; timezone: string; levyBps: number;
 }
-interface FolioRow { id: string; status: string; currency: string }
-interface PostingRow {
+export interface FolioRow { id: string; status: string; currency: string; settledAt?: string | null }
+export interface PostingRow {
   id: string; kind: PostingKind; description: string; nightDate: string | null; amountCents: string; vatCents: string;
   levyCents: string; method: string | null; externalRef: string | null; reversesId: string | null;
   reversedById: string | null; originalKind: OriginalKind | null; ledgerTransactionId: string; postedAt: string; actor: string | null;
@@ -52,7 +52,9 @@ export class FolioService {
 
   async view(reservationId: string) {
     const stay = await this.stay(reservationId);
-    const [folio] = await this.q<FolioRow>(`SELECT id, status, currency FROM folios WHERE reservation_id = $1`, [reservationId]);
+    const [folio] = await this.q<FolioRow>(
+      `SELECT id, status, currency, settled_at AS "settledAt" FROM folios WHERE reservation_id = $1`, [reservationId],
+    );
     const postings = folio ? await this.postings(folio.id) : [];
     const ledger = folio ? await this.ledger.stateOf(ref(folio.id)) : { receivable: 0, deferred: 0, depositHeld: 0 };
     const totals = summarise(postings);
@@ -62,7 +64,7 @@ export class FolioService {
       ...n, posted: posted.has(n.date), due: IN_HOUSE_OR_DONE.includes(stay.status) && n.date < today && n.date < stay.checkOut,
     }));
     return {
-      folio: folio ? { id: folio.id, status: folio.status, currency: folio.currency } : null,
+      folio: folio ? { id: folio.id, status: folio.status, currency: folio.currency, settledAt: folio.settledAt ?? null } : null,
       reservation: {
         id: stay.id, reference: stay.reference, status: stay.status, guestName: stay.guestName, roomName: stay.roomName,
         checkIn: stay.checkIn, checkOut: stay.checkOut, totalCents: Number(stay.totalCents),
@@ -182,8 +184,10 @@ export class FolioService {
     m: { kind: 'payment' | 'refund' | 'deposit_held' | 'deposit_returned'; amountCents: number; description: string; externalRef: string | null },
   ): Promise<string> {
     const { folio } = await this.open(reservationId);
+    // Money the gateway has moved is posted even on a settled folio (a late
+    // refund confirmation, say): the folio reopens rather than lose the truth.
     return this.post(folio, { kind: m.kind, amountCents: m.amountCents, vatCents: 0, levyCents: 0 },
-      { description: m.description, method: 'card', externalRef: m.externalRef });
+      { description: m.description, method: 'card', externalRef: m.externalRef, reopen: true });
   }
 
   /**
@@ -208,7 +212,7 @@ export class FolioService {
    * each stay revenue_recognition_due() names; the front desk can run it too.
    * Safe to repeat: a night is charged once (and a unique index says so).
    */
-  async postDueNights(reservationId: string, now = new Date()): Promise<{ posted: number }> {
+  async postDueNights(reservationId: string, now = new Date(), o: { allNights?: boolean } = {}): Promise<{ posted: number }> {
     const { stay, folio } = await this.open(reservationId);
     if (!IN_HOUSE_OR_DONE.includes(stay.status)) return { posted: 0 };
     const today = todayIn(stay.timezone, now);
@@ -218,7 +222,10 @@ export class FolioService {
       )).map((r) => r.d),
     );
     let posted = 0;
-    for (const n of nightsDue(this.schedule(stay), today, stay.checkOut)) {
+    // At check-out every night of the stay is charged, including any the guest
+    // leaves early (shorten the stay first to give those back).
+    const due = o.allNights ? this.schedule(stay).filter((n) => n.date < stay.checkOut) : nightsDue(this.schedule(stay), today, stay.checkOut);
+    for (const n of due) {
       if (done.has(n.date)) continue;
       await this.post(folio, { kind: 'room_night', amountCents: n.amountCents, vatCents: n.vatCents, levyCents: n.levyCents },
         { description: `Night of ${formatDate(n.date)} · ${stay.roomName}`, nightDate: n.date });
@@ -238,8 +245,13 @@ export class FolioService {
 
   private async post(
     folio: FolioRow, amounts: PostingAmounts,
-    meta: { description: string; nightDate?: string; method?: string | null; externalRef?: string | null; reversesId?: string },
+    meta: { description: string; nightDate?: string; method?: string | null; externalRef?: string | null; reversesId?: string; reopen?: boolean },
   ) {
+    if (folio.status === 'settled') {
+      if (!meta.reopen) throw new BadRequestException('This folio is settled and its invoice issued. An owner or manager can reopen it.');
+      await this.q(`UPDATE folios SET status = 'open', settled_at = NULL WHERE id = $1`, [folio.id]);
+      folio.status = 'open';
+    }
     const state = await this.ledger.stateOf(ref(folio.id));
     const problems = postingProblems(state, amounts, !!meta.reversesId);
     if (problems.length) throw new BadRequestException(problems);
@@ -260,7 +272,7 @@ export class FolioService {
   }
 
   /** The stay and its folio, created on first use and locked for this transaction. */
-  private async open(reservationId: string): Promise<{ stay: StayRow; folio: FolioRow }> {
+  async open(reservationId: string): Promise<{ stay: StayRow; folio: FolioRow }> {
     const stay = await this.stay(reservationId);
     await this.q(
       `INSERT INTO folios (vendor_id, property_id, reservation_id) VALUES ($1, $2, $3)
@@ -274,7 +286,7 @@ export class FolioService {
     return { stay, folio };
   }
 
-  private async stay(reservationId: string): Promise<StayRow> {
+  async stay(reservationId: string): Promise<StayRow> {
     const [row] = await this.q<StayRow>(
       `SELECT r.id, r.reference, r.status, r.property_id AS "propertyId",
               to_char(r.check_in, 'YYYY-MM-DD') AS "checkIn", to_char(r.check_out, 'YYYY-MM-DD') AS "checkOut",
@@ -288,7 +300,7 @@ export class FolioService {
     return { ...row, levyBps: Number(row.levyBps ?? 0) };
   }
 
-  private async postings(folioId: string): Promise<PostingRow[]> {
+  async postings(folioId: string): Promise<PostingRow[]> {
     return this.q<PostingRow>(
       `SELECT fp.id, fp.kind, fp.description, to_char(fp.night_date, 'YYYY-MM-DD') AS "nightDate",
               fp.amount_cents AS "amountCents", fp.vat_cents AS "vatCents", fp.levy_cents AS "levyCents",

@@ -45,6 +45,11 @@ export class UpdatePropertyDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(1000) tourismLevyBps?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10_000) depositBps?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(10_000_000) damageHoldCents?: number;
+  @IsOptional() @IsString() @MaxLength(160) legalName?: string | null;
+  /** Spaces are allowed as typed; the service checks the digits. */
+  @IsOptional() @IsString() @MaxLength(20) vatNumber?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) registrationNumber?: string | null;
+  @IsOptional() @IsString() @MaxLength(8) invoicePrefix?: string | null;
 }
 
 export class BedDto {

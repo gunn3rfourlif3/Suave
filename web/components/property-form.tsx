@@ -24,6 +24,8 @@ export default function PropertyForm({
         email: p.email?.trim() || null, phone: p.phone?.trim() || null,
         checkInTime: p.checkInTime, checkOutTime: p.checkOutTime, tourismLevyBps: p.tourismLevyBps ?? 0,
         depositBps: p.depositBps ?? 0, damageHoldCents: hold.trim() === '' || hold.trim() === '0' ? 0 : parseRand(hold) ?? 0,
+        legalName: p.legalName?.trim() || null, vatNumber: p.vatNumber?.trim() || null,
+        registrationNumber: p.registrationNumber?.trim() || null, invoicePrefix: p.invoicePrefix?.trim().toUpperCase() || null,
       });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -85,6 +87,23 @@ export default function PropertyForm({
           <input id="pf-hold" className="input" inputMode="decimal" value={hold} onChange={(e) => setHold(e.target.value)} />
         </Field>
       </div>
+      <fieldset className="space-y-4">
+        <legend className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted">Invoices</legend>
+        <div className="grid gap-6 md:grid-cols-4">
+          <Field label="Registered name" htmlFor="pf-legal" hint="As registered, if not the property's name.">
+            <input id="pf-legal" className="input" value={p.legalName ?? ''} onChange={(e) => set({ legalName: e.target.value })} maxLength={160} />
+          </Field>
+          <Field label="VAT number" htmlFor="pf-vat" hint="10 digits, starting with 4. Without one, guests get an invoice, not a tax invoice.">
+            <input id="pf-vat" className="input" inputMode="numeric" value={p.vatNumber ?? ''} onChange={(e) => set({ vatNumber: e.target.value })} maxLength={20} />
+          </Field>
+          <Field label="Company registration" htmlFor="pf-reg">
+            <input id="pf-reg" className="input" value={p.registrationNumber ?? ''} onChange={(e) => set({ registrationNumber: e.target.value })} maxLength={40} />
+          </Field>
+          <Field label="Number prefix" htmlFor="pf-prefix" hint="Starts every invoice number, e.g. KH-INV-00042. Blank: the property's initials.">
+            <input id="pf-prefix" className="input uppercase" value={p.invoicePrefix ?? ''} onChange={(e) => set({ invoicePrefix: e.target.value })} maxLength={8} />
+          </Field>
+        </div>
+      </fieldset>
       <div className="flex gap-3">
         <Button type="submit" loading={busy} disabled={!p.name.trim()}>Save details</Button>
         <Button type="button" variant="quiet" onClick={onCancel}>Cancel</Button>

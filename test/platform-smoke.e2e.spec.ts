@@ -93,6 +93,12 @@ run('platform core smoke (database)', () => {
       expect((await e.call('GET', '/pay/this-token-does-not-exist-anywhere-at-all-0000')).status).toBe(404);
       // 503 when the webhook secret is not configured at all: refused either way.
       expect([401, 503]).toContain((await e.call('POST', '/webhooks/payments/dev', '{}')).status);
+      // Checkout and its papers: no session, no invoice, no receipt.
+      for (const [m, path] of [['GET', `/reservations/${nobody}/checkout`], ['POST', `/reservations/${nobody}/checkout`],
+        ['GET', `/reservations/${nobody}/invoices`], ['GET', `/invoices/${nobody}`], ['POST', `/invoices/${nobody}/email`],
+        ['GET', `/folio-postings/${nobody}/receipt`], ['POST', `/reservations/${nobody}/folio/settle`]]) {
+        expect([path, (await e.call(m, path, m === 'POST' ? {} : undefined)).status]).toEqual([path, 401]);
+      }
     });
   });
 

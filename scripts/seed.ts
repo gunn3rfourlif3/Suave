@@ -219,6 +219,11 @@ async function main() {
   await q(
     `UPDATE properties SET deposit_bps = 5000, damage_hold_cents = 200000
       WHERE id = $1 AND deposit_bps = 0 AND damage_hold_cents = 0`, [property.id]);
+  // Day 11: invoicing details, so checkout issues a tax invoice. The VAT number is a made-up demo one; set once.
+  await q(
+    `UPDATE properties SET legal_name = 'Kloof House Hospitality (Pty) Ltd', vat_number = '4999999990',
+            registration_number = '2021/000000/07', invoice_prefix = 'KH'
+      WHERE id = $1 AND legal_name IS NULL AND vat_number IS NULL`, [property.id]);
   const policyIds: Record<string, string> = {};
   for (const p of RATES.policies) {
     let [row] = await q<{ id: string }>(

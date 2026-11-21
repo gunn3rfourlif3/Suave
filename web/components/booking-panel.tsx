@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import Drawer from './drawer';
 import FolioSection from './folio-section';
 import PaymentsSection from './payments-section';
+import CheckoutPanel, { SettleOutcome } from './checkout-panel';
+import type { SettleResult } from '@/lib/billing';
 import { Button, Field, Notice } from './ui';
 import { PropertyDetail } from '@/lib/inventory';
 import { rand } from '@/lib/rates';
@@ -27,13 +29,14 @@ export default function BookingPanel({
   const [r, setR] = useState<ReservationDetail | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<'view' | 'stay' | 'guest' | 'cancel'>('view');
+  const [mode, setMode] = useState<'view' | 'stay' | 'guest' | 'cancel' | 'checkout'>('view');
+  const [settled, setSettled] = useState<SettleResult | null>(null);
   // Bumped when card money moves, so the folio below reloads with it.
   const [moneyVersion, setMoneyVersion] = useState(0);
   const [warnings, setWarnings] = useState<string[]>([]);
 
   const load = useCallback(() => reservations.get(id).then(setR).catch((e) => setErr(e.message)), [id]);
-  useEffect(() => { setMode('view'); setErr(''); load(); }, [load]);
+  useEffect(() => { setMode('view'); setErr(''); setSettled(null); load(); }, [load]);
 
   const run = async (fn: () => Promise<ReservationDetail & { warnings?: string[] }>) => {
     setErr(''); setWarnings([]); setBusy(true);
@@ -76,10 +79,11 @@ export default function BookingPanel({
 
       {mode === 'view' && (
         <div className="flex flex-wrap gap-3">
+          {/* Departure goes through checkout, which charges, takes payment and settles the folio in one step. */}
           {next.map((to) => (
             <Button key={to} disabled={busy} variant={to === 'confirmed' || to === 'checked_in' || to === 'checked_out' ? 'primary' : 'quiet'}
               title={to === 'checked_in' && today < r.checkIn ? `Arrival is ${longDate(r.checkIn)}` : undefined}
-              onClick={() => run(() => reservations.status(r.id, to))}>
+              onClick={() => (to === 'checked_out' ? setMode('checkout') : run(() => reservations.status(r.id, to)))}>
               {ACTION_LABELS[to]}
             </Button>
           ))}
@@ -89,6 +93,9 @@ export default function BookingPanel({
         </div>
       )}
 
+      {settled && <SettleOutcome r={settled} />}
+      {mode === 'checkout' && <CheckoutPanel reservationId={r.id} canManageMoney={canOverride} onBack={() => setMode('view')}
+        onDone={(res) => { setSettled(res); setMode('view'); setMoneyVersion((n) => n + 1); load(); onChanged(); }} />}
       {mode === 'cancel' && <CancelForm busy={busy} canKeepHolds={canOverride} onBack={() => setMode('view')}
         onCancel={(reason, releaseHolds) => run(() => reservations.status(r.id, 'cancelled', { reason, releaseHolds }))} />}
       {mode === 'stay' && <StayForm r={r} property={property} today={today} canOverride={canOverride} busy={busy} onBack={() => setMode('view')}

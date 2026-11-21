@@ -16,7 +16,7 @@ export interface Posting {
 }
 
 export interface FolioView {
-  folio: { id: string; status: string; currency: string } | null;
+  folio: { id: string; status: 'open' | 'settled'; currency: string; settledAt: string | null } | null;
   reservation: { id: string; reference: string; status: string; totalCents: number };
   postings: Posting[];
   totals: { chargesCents: number; paymentsCents: number; refundsCents: number; balanceCents: number; depositHeldCents: number; commissionCents: number };
