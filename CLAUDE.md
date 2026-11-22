@@ -30,6 +30,7 @@ src/                NestJS 11 API
                     ledger (chart of accounts, folios, the night audit job),
                     payments (card links, holds, captures, refunds, webhooks),
                     billing (checkout, settling, tax invoices, credit notes, receipts)
+                    housekeeping (room status, tasks, maintenance tickets, the board)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -174,6 +175,35 @@ everything a person typed). Every email attempt is recorded in
 checkout. The web shows documents at `/print/invoice/<id>` and
 `/print/receipt/<postingId>` in a sandboxed, script-less iframe.
 
+**A room's housekeeping status lives on the room, its history beside it.**
+`rooms.hk_status` is dirty, clean, inspected or out_of_order; every change goes
+through `HousekeepingService.move()`, which writes the column and an
+append-only `room_status_events` row together under the room's row lock.
+Who may move a room where is in the pure
+`src/modules/housekeeping/housekeeping.rules.ts` (`roomTransitionProblem`):
+housekeeping cleans, only an owner or manager signs off an inspection (not the
+person who cleaned), the desk may mark a ready room dirty, and only owners,
+managers and maintenance take a room out of order (with a reason) or bring it
+back, always as dirty. `web/lib/housekeeping.ts` mirrors it for the buttons;
+`test/web-housekeeping.spec.ts` fails if they drift. Checking a guest out
+(`ReservationsService.setStatus` to `checked_out`, so checkout too) makes the
+room dirty and adds one departure clean due today (`uq_tasks_room_kind_day`
+makes a replay add nothing); checking in to a room that is not ready returns
+a warning, not a refusal. **Out of order stops sales**: `outOfOrderProblem`
+refuses a booking, move or confirmation arriving before
+`out_of_order_until` (the first night back; no date means until further
+notice), and availability reports such a room as not free. Taking a room out
+warns about the bookings in the way rather than refusing, because a burst
+geyser is real whether or not the room is sold. A maintenance ticket can take
+its room out of order (`rooms.out_of_order_ticket_id`); resolving or
+cancelling that ticket brings the room back as dirty, unless another open
+ticket is keeping it out. Task and ticket assignees are keyed through
+`memberships (vendor_id, user_id)`, so the database refuses work given to
+someone who does not work for the vendor. The board (`GET
+/housekeeping/board`) carries no guest names, only the party and a VIP flag,
+so every staff role may read it. Tasks and tickets are cancelled, never
+deleted (no DELETE grant).
+
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER
 `revenue_recognition_due()` (property timezone decides "slept"), and charges
@@ -273,6 +303,9 @@ a production server, and no destructive commands (`down -v`, `rm -rf`,
 - Fonts are self-hosted from `@fontsource` (no font CDN). Display text is
   `font-display` (Cormorant Garamond, light), UI is Jost.
 - The shell's `NAV` lists only screens that exist; each plan day adds its own.
+  Items carry the roles that may open them, so housekeeping and maintenance
+  see only Housekeeping, Maintenance and Properties, and `/` sends them to
+  the board. Main padding is 16px on phones and 44px from `sm` up.
 - `web/lib/reservation-status.ts` is a hand copy of the API's status machine
   (`test/web-reservation-status.spec.ts` pins it); `web/lib/grid.ts` holds the
   calendar's pure date and lane arithmetic (`test/web-grid.spec.ts`).

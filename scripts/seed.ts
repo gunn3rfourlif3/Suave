@@ -37,6 +37,8 @@ const KLOOF_HOUSE = {
 const STAFF: Array<{ name: string; email: string; phone: string; role: string }> = [
   { name: 'Thandi Mokoena', email: 'owner@demo.test', phone: '+27825550101', role: 'vendor_owner' },
   { name: 'Pieter van Wyk', email: 'frontdesk@demo.test', phone: '+27825550102', role: 'front_desk' },
+  { name: 'Nomsa Khumalo', email: 'housekeeping@demo.test', phone: '+27825550103', role: 'housekeeping' },
+  { name: 'Johan Pretorius', email: 'maintenance@demo.test', phone: '+27825550104', role: 'maintenance' },
 ];
 
 /**
@@ -350,13 +352,59 @@ async function main() {
       [vendor.id, d.ref, profile.id, g.email]);
   }
 
+  // ---- Housekeeping (Day 12): a morning's worth of state, set once ----
+  // Only on a property with no room history yet, so a re-seed never undoes
+  // what housekeeping has done since. Erica's guest left today, Fynbos is
+  // still dirty for today's arrival, Buchu is out of order on a ticket and
+  // Protea has a small fault reported.
+  const [hkSeeded] = await q(`SELECT 1 FROM room_status_events WHERE property_id = $1 LIMIT 1`, [property.id]);
+  let hk = false;
+  if (!hkSeeded) {
+    const roomId = async (name: string) =>
+      (await q<{ id: string }>(`SELECT id FROM rooms WHERE property_id = $1 AND name = $2 AND deleted_at IS NULL`, [property.id, name]))[0]?.id;
+    const [maint] = await q<{ id: string }>(`SELECT id FROM users WHERE email = 'maintenance@demo.test'`);
+    const [desk] = await q<{ id: string }>(`SELECT id FROM users WHERE email = 'frontdesk@demo.test'`);
+    const event = (room: string, from: string, to: string, reason: string, ticket: string | null = null) => q(
+      `INSERT INTO room_status_events (vendor_id, property_id, room_id, from_status, to_status, reason, ticket_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`, [vendor.id, property.id, room, from, to, reason, ticket]);
+    for (const [name, reason] of [['Erica', 'Guest checked out'], ['Fynbos', 'Demo: not yet turned around']] as const) {
+      const id = await roomId(name);
+      if (!id) continue;
+      await q(`UPDATE rooms SET hk_status = 'dirty', hk_status_at = now() WHERE id = $1`, [id]);
+      await event(id, 'clean', 'dirty', reason);
+    }
+    const erica = await roomId('Erica');
+    if (erica) {
+      const [stay] = await q<{ id: string }>(`SELECT id FROM reservations WHERE vendor_id = $1 AND reference = 'KH-DMJ'`, [vendor.id]);
+      await q(`INSERT INTO housekeeping_tasks (vendor_id, property_id, room_id, kind, due_date, reservation_id, priority)
+               VALUES ($1, $2, $3, 'departure_clean', $4::date, $5, 'high') ON CONFLICT DO NOTHING`,
+        [vendor.id, property.id, erica, today, stay?.id ?? null]);
+    }
+    const buchu = await roomId('Buchu');
+    if (buchu) {
+      const [t] = await q<{ id: string }>(
+        `INSERT INTO maintenance_tickets (vendor_id, property_id, room_id, title, description, priority, assigned_user_id, takes_room_out_of_order, reported_by)
+         VALUES ($1, $2, $3, 'Shower mixer leaking', 'Water behind the tiles; plumber booked.', 'urgent', $4, true, $5) RETURNING id`,
+        [vendor.id, property.id, buchu, maint?.id ?? null, desk?.id ?? null]);
+      await q(`UPDATE rooms SET hk_status = 'out_of_order', hk_status_at = now(), out_of_order_reason = 'Shower mixer leaking',
+                      out_of_order_until = $2::date, out_of_order_ticket_id = $3 WHERE id = $1`, [buchu, day(2), t.id]);
+      await event(buchu, 'clean', 'out_of_order', 'Shower mixer leaking', t.id);
+    }
+    const protea = await roomId('Protea');
+    if (protea) {
+      await q(`INSERT INTO maintenance_tickets (vendor_id, property_id, room_id, title, priority, reported_by)
+               VALUES ($1, $2, $3, 'Bedside lamp flickers', 'low', $4)`, [vendor.id, property.id, protea, desk?.id ?? null]);
+    }
+    hk = true;
+  }
+
   // ---- Chart of accounts (the API also creates it on first posting; here so the books page is never empty) ----
   for (const a of Object.values(CHART)) {
     await q(`INSERT INTO accounts (vendor_id, code, name, type) VALUES ($1, $2, $3, $4) ON CONFLICT (vendor_id, code) DO NOTHING`,
       [vendor.id, a.code, a.name, a.type]);
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in`);
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}`);
   await dataSource.destroy();
 }
 

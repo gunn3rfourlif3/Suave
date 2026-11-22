@@ -7,6 +7,8 @@ import { isE164, toE164 } from '@common/phone/e164';
 import { RatesService, todayIn } from '../rates/rates.service';
 import { GuestsService } from '../guests/guests.service';
 import { PaymentsService } from '../payments/payments.service';
+import { HousekeepingService } from '../housekeeping/housekeeping.service';
+import { outOfOrderProblem, RoomStatus } from '../housekeeping/housekeeping.rules';
 import { formatDate, nightsBetween, parseDate, Quote } from '../rates/quote.engine';
 import {
   ACTIVE_STATUSES, changeProblem, InitialStatus, isActive, makeReference, ReservationStatus, STATUS_LABELS,
@@ -39,7 +41,7 @@ const present = (r: any) => (r ? { ...r, totalCents: Number(r.totalCents) } : r)
 
 interface RoomRow {
   id: string; name: string; propertyId: string; roomTypeId: string; active: boolean; maxOccupancy: number;
-  propertyName: string; timezone: string;
+  propertyName: string; timezone: string; hkStatus: RoomStatus; outOfOrderUntil: string | null;
 }
 
 /**
@@ -55,6 +57,7 @@ export class ReservationsService {
     private readonly rates: RatesService,
     private readonly guests: GuestsService,
     private readonly payments: PaymentsService,
+    private readonly housekeeping: HousekeepingService,
   ) {}
 
   private q<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -94,9 +97,14 @@ export class ReservationsService {
     await this.expireHolds();
     return this.q(
       `SELECT rm.id, rm.name, rm.room_type_id AS "roomTypeId", rt.name AS "roomTypeName", rm.active,
+              rm.hk_status AS "hkStatus",
+              (rm.hk_status = 'out_of_order' AND (rm.out_of_order_until IS NULL OR $2::date < rm.out_of_order_until)) AS "outOfOrder",
+              rm.out_of_order_reason AS "outOfOrderReason",
+              -- Free means sellable: nobody in it and not out of service for the arrival (outOfOrderProblem).
               NOT EXISTS (SELECT 1 FROM reservations r
                            WHERE r.room_id = rm.id AND r.status IN ${ACTIVE_SQL}
-                             AND r.stay && daterange($2::date, $3::date, '[)')) AS "free"
+                             AND r.stay && daterange($2::date, $3::date, '[)'))
+                AND NOT (rm.hk_status = 'out_of_order' AND (rm.out_of_order_until IS NULL OR $2::date < rm.out_of_order_until)) AS "free"
          FROM rooms rm JOIN room_types rt ON rt.id = rm.room_type_id
         WHERE rm.property_id = $1 AND rm.deleted_at IS NULL
         ORDER BY rt.sort_order, rm.sort_order, rm.name`,
@@ -114,6 +122,7 @@ export class ReservationsService {
     const children = dto.children ?? 0;
     this.occupancy(room, dto.adults, children);
     if (isActive(status) && !room.active) throw new BadRequestException(`${room.name} is off sale. Put it on sale first, or choose another room.`);
+    if (isActive(status)) this.inService(room, dto.checkIn);
     const today = todayIn(room.timezone);
     if (dto.checkIn < today && status !== 'enquiry') throw new BadRequestException('Arrival is in the past.');
 
@@ -187,6 +196,11 @@ export class ReservationsService {
     if (room.propertyId !== cur.propertyId) throw new BadRequestException('A reservation can only move to a room in its own property.');
     this.occupancy(room, adults, children);
     if (room.id !== cur.roomId && isActive(cur.status) && !room.active) throw new BadRequestException(`${room.name} is off sale.`);
+    // A guest already in a room that has since gone out of order may still
+    // extend; moving into one, or a later arrival into one, may not.
+    if (isActive(cur.status) && (room.id !== cur.roomId || (checkIn !== cur.checkIn && cur.status !== 'checked_in'))) {
+      this.inService(room, checkIn);
+    }
 
     const nothingChanged = room.id === cur.roomId && checkIn === cur.checkIn && checkOut === cur.checkOut
       && adults === cur.adults && children === cur.children && dto.totalCents === undefined;
@@ -240,6 +254,7 @@ export class ReservationsService {
     if (!isActive(cur.status) && isActive(dto.to)) {
       if (cur.checkIn < today) throw new BadRequestException('Arrival is in the past.');
       if (!room.active) throw new BadRequestException(`${room.name} is off sale.`);
+      this.inService(room, cur.checkIn);
       await this.expireHolds();
       await this.assertFree(room, cur.checkIn, cur.checkOut, id);
     }
@@ -257,6 +272,14 @@ export class ReservationsService {
     ));
     await this.event(id, { kind: 'status', from: cur.status, to: dto.to, note: blankToNull(dto.reason) });
     const warnings = await this.payments.onReservationStatus(id, dto.to, { releaseHolds: dto.releaseHolds !== false });
+    // The room's housekeeping follows the guest: dirty with a departure clean
+    // due once they leave; a warning, not a refusal, if they are shown into a
+    // room housekeeping has not passed (the desk may know better).
+    if (dto.to === 'checked_out') await this.housekeeping.onDeparture(id, cur.roomId);
+    if (dto.to === 'checked_in') {
+      const w = await this.housekeeping.arrivalWarning(cur.roomId);
+      if (w) warnings.push(w);
+    }
     return { ...(await this.get(id)), warnings };
   }
 
@@ -276,13 +299,20 @@ export class ReservationsService {
   private async room(id: string, includeDeleted = false): Promise<RoomRow> {
     const [r] = await this.q<RoomRow>(
       `SELECT rm.id, rm.name, rm.property_id AS "propertyId", rm.room_type_id AS "roomTypeId", rm.active,
-              rt.max_occupancy AS "maxOccupancy", p.name AS "propertyName", p.timezone
+              rt.max_occupancy AS "maxOccupancy", p.name AS "propertyName", p.timezone,
+              rm.hk_status AS "hkStatus", to_char(rm.out_of_order_until, 'YYYY-MM-DD') AS "outOfOrderUntil"
          FROM rooms rm JOIN room_types rt ON rt.id = rm.room_type_id JOIN properties p ON p.id = rm.property_id
         WHERE rm.id = $1 AND ($2::boolean OR rm.deleted_at IS NULL)`,
       [id, includeDeleted],
     );
     if (!r) throw new NotFoundException('Room not found');
     return r;
+  }
+
+  /** An out-of-order room is not sold until it is back (outOfOrderUntil is the first night back). */
+  private inService(room: RoomRow, checkIn: string) {
+    const problem = outOfOrderProblem(room, checkIn);
+    if (problem) throw new BadRequestException(problem);
   }
 
   private occupancy(room: RoomRow, adults: number, children: number) {

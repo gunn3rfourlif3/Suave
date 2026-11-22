@@ -25,6 +25,7 @@ import { TodayModule } from './modules/today/today.module';
 import { LedgerModule } from './modules/ledger/ledger.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { BillingModule } from './modules/billing/billing.module';
+import { HousekeepingModule } from './modules/housekeeping/housekeeping.module';
 
 // Swappable integrations
 import { NotificationProvidersModule } from './providers/notification/notification-providers.module';
@@ -57,6 +58,7 @@ import { StorageModule } from './providers/storage/storage.module';
     LedgerModule,
     PaymentsModule,
     BillingModule,
+    HousekeepingModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
