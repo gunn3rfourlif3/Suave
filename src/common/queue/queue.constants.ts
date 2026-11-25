@@ -16,6 +16,10 @@ export const JOB_RECOGNISE_REVENUE = 'recognise-revenue';
 export const QUEUE_PAYMENTS = 'payments';
 export const JOB_RELEASE_PAYMENTS = 'release-payments';
 
+// Day 13: guest message automations (confirmation, pre-arrival, post-stay).
+export const QUEUE_MESSAGING = 'messaging';
+export const JOB_RUN_AUTOMATIONS = 'run-automations';
+
 // Day 16: POPIA retention purges.
 export const QUEUE_RETENTION = 'retention';
 export const JOB_PURGE_EXPIRED_PII = 'purge-expired-pii';

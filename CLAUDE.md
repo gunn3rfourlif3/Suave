@@ -31,6 +31,7 @@ src/                NestJS 11 API
                     payments (card links, holds, captures, refunds, webhooks),
                     billing (checkout, settling, tax invoices, credit notes, receipts)
                     housekeeping (room status, tasks, maintenance tickets, the board)
+                    messaging (templates, automations, guest inbox, reply webhooks)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -203,6 +204,41 @@ someone who does not work for the vendor. The board (`GET
 /housekeeping/board`) carries no guest names, only the party and a VIP flag,
 so every staff role may read it. Tasks and tickets are cancelled, never
 deleted (no DELETE grant).
+
+**Guest messaging keeps every word and every delivery attempt.** One
+`conversations` row per guest per property; `messages` holds what went out
+(by hand or automation), what came in, and internal notes. A message's words
+are fixed when written: suave_app may INSERT and update only the delivery
+columns (status, channel, recipient, attempts, error, provider_ref, sent_at),
+and nothing is deleted (templates are switched off, not removed). Rules are
+pure in `src/modules/messaging/messaging.rules.ts`
+(`test/messaging-rules.spec.ts`), and `web/lib/messaging-shared.ts` is its
+hand copy for triggers, channels and placeholders (same spec fails on drift).
+Sending goes through `sendThrough`, the notification cascade that keeps each
+leg's answer: a template's channel order (email, WhatsApp, SMS), WhatsApp only
+inside the guest's 24-hour window or with an approved Meta template
+(`{{1}}` first name, `{{2}}` property, `{{3}}` the message), a channel with no
+contact dropped before trying. Placeholders (`{{guest_first_name}}` …) are
+filled server-side from the booking; an unknown one is refused. Marketing
+templates need `guests.marketing_consent`. **Automations reach a stay once**:
+`MessageAutomationProcessor` runs every 10 minutes, takes candidates from
+SECURITY DEFINER `messaging_due()`, and `automationProblem()` decides with the
+property's own clock (pre-arrival from its day and hour until the day before
+arrival, or the arrival morning for offset 0; post-stay for two days; a
+confirmation within 48 hours of confirming). The message row is inserted
+before sending, and `uq_messages_automation (reservation_id, template_id)`
+makes a second worker or a retry find it claimed. A property gets the default
+templates the first time its templates are read (and from the seed). **Replies
+come in by webhook, fail closed**: `/api/webhooks/messages/email|sms` take
+Suave's own shape `{from, to[], subject, text, id}` signed with
+`MESSAGE_INBOUND_SECRET` (HMAC of the raw body, `x-suave-signature`);
+`/whatsapp` is Meta's (GET handshake with `WHATSAPP_VERIFY_TOKEN`,
+`x-hub-signature-256` with `WHATSAPP_APP_SECRET`). An email reply finds its
+thread by the token in `guests+<token>@INBOUND_EMAIL_ADDRESS`; WhatsApp and SMS
+by the last thread that wrote to that number (`conversation_for_recipient`).
+Unroutable messages are logged and dropped, never guessed. A gateway id is
+recorded once (`uq_messages_inbound_ref`). Housekeeping and maintenance never
+see the inbox.
 
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER

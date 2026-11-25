@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import dataSource from '../src/common/database/data-source';
 import { rowsOf } from '../src/common/database/rows';
 import { CHART } from '../src/modules/ledger/chart';
+import { DEFAULT_TEMPLATES, preview, renderTemplate, stayVars } from '../src/modules/messaging/messaging.rules';
 
 /**
  * Demo seed: one property, "Kloof House", its staff logins, rooms, rates and a
@@ -398,13 +399,65 @@ async function main() {
     hk = true;
   }
 
+  // ---- Guest messaging (Day 13): the default templates, and one thread ----
+  // The API gives a property these templates the first time its templates
+  // are opened; seeding them means automations run on a fresh seed too.
+  let templates = 0;
+  for (const t of DEFAULT_TEMPLATES) {
+    const [row] = await q(
+      `INSERT INTO message_templates (vendor_id, property_id, name, trigger, offset_days, send_hour, subject, body, active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING RETURNING id`,
+      [vendor.id, property.id, t.name, t.trigger, t.offsetDays, t.sendHour, t.subject, t.body, t.active]);
+    if (row) templates++;
+  }
+  // The Whitfields (arriving today) were sent the pre-arrival note three days
+  // ago and have replied, so the inbox opens on an unread guest. Set once,
+  // only on a property with no conversations yet.
+  const [convSeeded] = await q(`SELECT 1 FROM conversations WHERE property_id = $1 LIMIT 1`, [property.id]);
+  let thread = false;
+  if (!convSeeded) {
+    const [w] = await q<{ id: string; guest_id: string; reference: string; check_in: string; check_out: string; adults: number; children: number; room_type: string }>(
+      `SELECT r.id, r.guest_id, r.reference, to_char(r.check_in, 'YYYY-MM-DD') AS check_in, to_char(r.check_out, 'YYYY-MM-DD') AS check_out,
+              r.adults, r.children, t.name AS room_type
+         FROM reservations r JOIN room_types t ON t.id = r.room_type_id
+        WHERE r.vendor_id = $1 AND r.reference = 'KH-DMC' AND r.guest_id IS NOT NULL`, [vendor.id]);
+    const [pre] = await q<{ id: string; subject: string; body: string }>(
+      `SELECT id, subject, body FROM message_templates WHERE property_id = $1 AND trigger = 'pre_arrival' ORDER BY created_at LIMIT 1`, [property.id]);
+    const [pp] = await q<{ name: string; phone: string | null; email: string | null; cin: string; cout: string }>(
+      `SELECT name, phone, email, check_in_time::text AS cin, check_out_time::text AS cout FROM properties WHERE id = $1`, [property.id]);
+    if (w && pre && pp) {
+      const vars = stayVars({
+        guestName: 'James and Ana Whitfield', preferredName: 'James and Ana', propertyName: pp.name,
+        propertyPhone: pp.phone, propertyEmail: pp.email, reference: w.reference, checkIn: w.check_in,
+        checkOut: w.check_out, checkInTime: pp.cin, checkOutTime: pp.cout, roomType: w.room_type, adults: w.adults, children: w.children,
+      });
+      const token = Array.from({ length: 20 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
+      const reply = 'Thank you! We land at 13:00, so should be with you by three. It is our anniversary on the 2nd; could we have a table for two somewhere with a view?';
+      const [c] = await q<{ id: string }>(
+        `INSERT INTO conversations (vendor_id, property_id, guest_id, reply_token, last_message_at, last_message_preview, last_inbound_at, created_at)
+         VALUES ($1, $2, $3, $4, now() - interval '2 hours', $5, now() - interval '2 hours', now() - interval '3 days') RETURNING id`,
+        [vendor.id, property.id, w.guest_id, token, preview(reply)]);
+      await q(
+        `INSERT INTO messages (vendor_id, conversation_id, reservation_id, direction, channel, status, template_id, automation, recipient,
+                               subject, body, attempts, sent_at, created_at)
+         VALUES ($1, $2, $3, 'out', 'email', 'sent', $4, true, 'whitfield@guest.test', $5, $6,
+                 '[{"channel":"email","to":"whitfield@guest.test","ok":true}]', now() - interval '3 days', now() - interval '3 days')`,
+        [vendor.id, c.id, w.id, pre.id, renderTemplate(pre.subject, vars), renderTemplate(pre.body, vars).trim()]);
+      await q(
+        `INSERT INTO messages (vendor_id, conversation_id, reservation_id, direction, channel, status, recipient, subject, body, created_at)
+         VALUES ($1, $2, $3, 'in', 'email', 'received', 'whitfield@guest.test', $4, $5, now() - interval '2 hours')`,
+        [vendor.id, c.id, w.id, `Re: ${renderTemplate(pre.subject, vars)}`, reply]);
+      thread = true;
+    }
+  }
+
   // ---- Chart of accounts (the API also creates it on first posting; here so the books page is never empty) ----
   for (const a of Object.values(CHART)) {
     await q(`INSERT INTO accounts (vendor_id, code, name, type) VALUES ($1, $2, $3, $4) ON CONFLICT (vendor_id, code) DO NOTHING`,
       [vendor.id, a.code, a.name, a.type]);
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}`);
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}; ${templates} message templates${thread ? '; a demo guest thread' : ''}`);
   await dataSource.destroy();
 }
 

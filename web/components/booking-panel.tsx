@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Drawer from './drawer';
 import FolioSection from './folio-section';
 import PaymentsSection from './payments-section';
+import MessagesSection from './messages-section';
 import CheckoutPanel, { SettleOutcome } from './checkout-panel';
 import type { SettleResult } from '@/lib/billing';
 import { Button, Field, Notice } from './ui';
@@ -116,6 +117,7 @@ export default function BookingPanel({
       {/* canOverride is owner-or-manager: the same people who may refund and reverse. */}
       <PaymentsSection key={`pay-${r.id}-${r.status}`} reservationId={r.id} canManageMoney={canOverride} onMoneyMoved={() => setMoneyVersion((n) => n + 1)} />
       <FolioSection key={`${r.id}-${r.status}-${moneyVersion}`} reservationId={r.id} canManageMoney={canOverride} />
+      <MessagesSection key={`msg-${r.id}-${r.status}`} reservationId={r.id} hasGuest={!!r.guestId} />
 
       <section>
         <h3 className="text-[11px] uppercase tracking-[0.18em] text-muted">History</h3>

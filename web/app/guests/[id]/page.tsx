@@ -66,7 +66,10 @@ export default function GuestPage() {
 
   return (
     <div className="max-w-6xl">
-      <Link href="/guests" className="text-[13px] uppercase tracking-[0.16em] text-muted hover:text-ink">← Guests</Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/guests" className="text-[13px] uppercase tracking-[0.16em] text-muted hover:text-ink">← Guests</Link>
+        <Link href={`/inbox?guest=${g.id}`} className="text-[13px] uppercase tracking-[0.16em] text-muted underline-offset-4 hover:text-ink hover:underline">Message</Link>
+      </div>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-6">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-muted">{g.company ?? (g.country ? `Guest · ${g.country}` : 'Guest')}</p>

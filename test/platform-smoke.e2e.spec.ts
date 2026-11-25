@@ -100,6 +100,16 @@ run('platform core smoke (database)', () => {
         ['GET', `/folio-postings/${nobody}/receipt`], ['POST', `/reservations/${nobody}/folio/settle`]]) {
         expect([path, (await e.call(m, path, m === 'POST' ? {} : undefined)).status]).toEqual([path, 401]);
       }
+      // Guest messaging: the inbox needs a session; the reply webhooks need a signature.
+      for (const [m, path] of [['GET', `/message-templates?propertyId=${nobody}`], ['POST', '/message-templates'],
+        ['GET', `/conversations?propertyId=${nobody}`], ['POST', '/conversations'], ['GET', `/conversations/${nobody}`],
+        ['POST', `/conversations/${nobody}/messages`], ['POST', `/conversations/${nobody}/notes`], ['GET', `/reservations/${nobody}/messages`]]) {
+        expect([path, (await e.call(m, path, m === 'POST' ? {} : undefined)).status]).toEqual([path, 401]);
+      }
+      for (const ch of ['email', 'sms', 'whatsapp']) {
+        expect([401, 503]).toContain((await e.call('POST', `/webhooks/messages/${ch}`, '{}')).status);
+      }
+      expect([403, 503]).toContain((await e.call('GET', '/webhooks/messages/whatsapp?hub.mode=subscribe&hub.verify_token=guess&hub.challenge=1')).status);
     });
   });
 
