@@ -27,6 +27,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { HousekeepingModule } from './modules/housekeeping/housekeeping.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
+import { BookingModule } from './modules/booking/booking.module';
 
 // Swappable integrations
 import { NotificationProvidersModule } from './providers/notification/notification-providers.module';
@@ -61,6 +62,7 @@ import { StorageModule } from './providers/storage/storage.module';
     BillingModule,
     HousekeepingModule,
     MessagingModule,
+    BookingModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

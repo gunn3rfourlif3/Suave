@@ -17,6 +17,15 @@ import { resolveBrand } from '@/lib/brand-server';
 
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await resolveBrand(headers().get('host') ?? '');
+  if (headers().get('x-suave-surface') === 'booking') {
+    // The guest's site is the property's own: its name alone, and findable.
+    return {
+      title: `${brand.name} · Book direct`,
+      description: brand.tagline || `Book your stay at ${brand.name} directly.`,
+      icons: { icon: [{ url: '/api/icon', type: 'image/svg+xml' }], apple: '/api/icon' },
+      robots: { index: true, follow: true },
+    };
+  }
   const title = brand.slug === 'default' ? 'Suave' : `${brand.name} · Suave`;
   return {
     title,
@@ -36,11 +45,13 @@ export const dynamic = 'force-dynamic';
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const brand = await resolveBrand(headers().get('host') ?? '');
+  // Set by middleware.ts on a guest-facing host: the booking site, never the back office.
+  const guest = headers().get('x-suave-surface') === 'booking';
   return (
     <html lang="en-ZA">
       <body>
         <BrandProvider initial={brand}>
-          <Shell>{children}</Shell>
+          <Shell guest={guest}>{children}</Shell>
         </BrandProvider>
       </body>
     </html>

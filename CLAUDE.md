@@ -32,6 +32,7 @@ src/                NestJS 11 API
                     billing (checkout, settling, tax invoices, credit notes, receipts)
                     housekeeping (room status, tasks, maintenance tickets, the board)
                     messaging (templates, automations, guest inbox, reply webhooks)
+                    booking (the public direct booking site and its settings)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -240,6 +241,34 @@ Unroutable messages are logged and dropped, never guessed. A gateway id is
 recorded once (`uq_messages_inbound_ref`). Housekeeping and maintenance never
 see the inbox.
 
+**The booking site has no session and finds its tenant by host.** One
+`booking_sites` row per property (switched on by an owner or manager at
+`PUT /properties/:id/booking-site`; never deleted, switched off). The web app
+sends its brand key (`brandKeyFromHost`, or `?site=` for previews) to
+`/api/public/booking/site|availability|reservations`; SECURITY DEFINER
+`booking_sites_for_key()` returns ids only (a property's own `domain` first,
+else every enabled site of the vendor whose slug or custom domain it is), and
+the pure `pickSite` chooses; everything after runs in that vendor's RLS via
+`TenantRunner`, like the payment page. A booking is a `hold` of the site's
+`hold_minutes` with `source = 'website'` and a payment asked for at once
+(`paymentAsk`: the deposit share, the whole stay, or a card guarantee; a
+deposit with no share set falls back to a guarantee). **The payment
+succeeding confirms it**: `PaymentsService.confirmWebsiteHold` turns a
+website hold into confirmed when its deposit is paid or guarantee held; desk
+holds are never confirmed by money. A guest who walks away leaves a hold that
+lapses through `expire_holds()`. Pressing Book twice makes one booking: the
+browser sends a `requestKey` and `uq_reservations_request_key` refuses a
+second. A price that moved since the search is refused with
+`code: 'price_changed'` and the new total, never sold silently. Rooms are
+chosen by the API (the first free of the type, the next on a 23P01); the
+site never names rooms or shows stock beyond "the last one". A property's
+own domain (`booking_sites.domain`, globally unique, bare, via
+`normaliseCustomDomain`; `booking_domain_taken()` also refuses any vendor's
+back-office domain) gets a certificate (`tls_host_allowed`) and the
+property's name and brand colour (`public_branding`), both replaced in
+`1764200000000-BookingSites.ts` with unchanged signatures. Rules are pure in
+`src/modules/booking/booking.rules.ts` (`test/booking-rules.spec.ts`).
+
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER
 `revenue_recognition_due()` (property timezone decides "slept"), and charges
@@ -356,6 +385,16 @@ a production server, and no destructive commands (`down -v`, `rm -rf`,
 - `next@14.2.35` is the last 14.x and npm audit lists unpatched advisories
   against it (mostly image optimiser, rewrites, server actions, which Suave does
   not use). Upgrading to a supported major is on the go-live list.
+- The booking site is `web/app/book` (public, bare, no Suave chrome). On a
+  guest host `web/middleware.ts` rewrites every path but `/pay`, `/_next`
+  and `/api` into `/book`, so the back office is unreachable there, and sets
+  `x-suave-surface: booking` for the root layout, because `usePathname()`
+  reports the address bar (`/`), not the rewrite. `book.` hosts are decided
+  by `web/lib/booking-host.ts` alone (`test/web-booking-host.spec.ts`); a bare
+  domain is asked of the API once a minute (`matchedBy === 'domain'`), and a
+  failed lookup serves the back office. The site's own calls carry no token
+  (`web/lib/booking.ts`), so staff testing in a signed-in browser see what a
+  guest sees.
 - Don't `npm install` in a Linux VM straight into this Windows checkout: Next's
   SWC binary is per-platform. Checks run in a scratch copy.
 

@@ -227,6 +227,14 @@ async function main() {
     `UPDATE properties SET legal_name = 'Kloof House Hospitality (Pty) Ltd', vat_number = '4999999990',
             registration_number = '2021/000000/07', invoice_prefix = 'KH'
       WHERE id = $1 AND legal_name IS NULL AND vat_number IS NULL`, [property.id]);
+  // Day 14: the booking site, online, once; an owner's own wording survives a re-seed.
+  const [site] = await q(
+    `INSERT INTO booking_sites (vendor_id, property_id, enabled, slug, headline, intro, terms, payment, hold_minutes)
+     VALUES ($1, $2, true, 'kloof-house', $3, $4, $5, 'deposit', 30)
+     ON CONFLICT (property_id) DO NOTHING RETURNING id`,
+    [vendor.id, property.id, 'A quiet house at the head of the valley',
+      'Seven rooms in a restored 1890s homestead, with a walled garden, a library fire and breakfast from the farm next door.',
+      'A deposit of half the stay secures your booking; the balance is settled on arrival. Check-in from 14:00, check-out by 10:00. Children of all ages are welcome. No smoking indoors. Pets by arrangement.']);
   const policyIds: Record<string, string> = {};
   for (const p of RATES.policies) {
     let [row] = await q<{ id: string }>(
@@ -457,7 +465,7 @@ async function main() {
       [vendor.id, a.code, a.name, a.type]);
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}; ${templates} message templates${thread ? '; a demo guest thread' : ''}`);
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}; ${templates} message templates${thread ? '; a demo guest thread' : ''}${site ? '; the booking site, online' : ''}`);
   await dataSource.destroy();
 }
 

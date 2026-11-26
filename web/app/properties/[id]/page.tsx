@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Button, Field, Notice } from '@/components/ui';
 import PropertyForm from '@/components/property-form';
 import RoomTypeForm from '@/components/room-type-form';
+import BookingSiteSection from '@/components/booking-site-section';
 import { bedsSleep, describeBeds } from '@/lib/beds';
 import {
   canEditInventory, cityLine, inventory, PropertyDetail, Room, RoomType, propertyTypeLabel,
@@ -250,6 +251,8 @@ export default function PropertyPage() {
           })}
         </div>
       </section>
+
+      <BookingSiteSection propertyId={p.id} />
     </div>
   );
 }

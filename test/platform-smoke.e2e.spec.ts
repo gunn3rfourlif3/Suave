@@ -110,6 +110,12 @@ run('platform core smoke (database)', () => {
         expect([401, 503]).toContain((await e.call('POST', `/webhooks/messages/${ch}`, '{}')).status);
       }
       expect([403, 503]).toContain((await e.call('GET', '/webhooks/messages/whatsapp?hub.mode=subscribe&hub.verify_token=guess&hub.challenge=1')).status);
+      // The booking site: its settings need a session; the public site answers 404 for a host nobody claims.
+      for (const [m, path] of [['GET', `/properties/${nobody}/booking-site`], ['PUT', `/properties/${nobody}/booking-site`]]) {
+        expect([path, (await e.call(m, path, m === 'PUT' ? {} : undefined)).status]).toEqual([path, 401]);
+      }
+      expect((await e.call('GET', '/public/booking/site?site=nobody-claims-this.example')).status).toBe(404);
+      expect((await e.call('GET', '/public/booking/site?site=Bad%20Key')).status).toBe(400);
     });
   });
 

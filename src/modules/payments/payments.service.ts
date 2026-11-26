@@ -419,6 +419,7 @@ export class PaymentsService {
             [p.id, amount, txn, AUTH_VALID_DAYS, review],
           );
         }
+        if (p.purpose === 'deposit' || p.purpose === 'guarantee') await this.confirmWebsiteHold(p.reservationId);
         break;
       }
       case 'capture': {
@@ -475,6 +476,27 @@ export class PaymentsService {
   }
 
   // ---- helpers ----
+
+  /**
+   * A booking made on the direct booking site holds its room only until the
+   * guest pays; the money arriving is what confirms it. Desk bookings are left
+   * alone: a hold the desk made is the desk's to confirm, paid or not.
+   * Hold to confirmed keeps the room under the exclusion constraint, so this
+   * cannot collide with anything.
+   */
+  private async confirmWebsiteHold(reservationId: string) {
+    const [r] = await this.q(
+      `UPDATE reservations SET status = 'confirmed', confirmed_at = now(), hold_expires_at = NULL, updated_at = now()
+        WHERE id = $1 AND status = 'hold' AND source = 'website' RETURNING id`,
+      [reservationId],
+    );
+    if (!r) return;
+    await this.q(
+      `INSERT INTO reservation_events (vendor_id, reservation_id, kind, from_status, to_status, note)
+       VALUES ($1, $2, 'status', 'hold', 'confirmed', $3)`,
+      [this.vendor(), reservationId, 'Confirmed by the guest’s card payment on the booking site'],
+    );
+  }
 
   /**
    * A refusal is answered, not thrown: throwing would roll back the event

@@ -114,7 +114,12 @@ export class ReservationsService {
 
   // ---- writes ----
 
-  async create(dto: CreateReservationDto) {
+  /**
+   * `opts` is for callers inside the API only (the booking site): a hold
+   * measured in minutes rather than hours, the guest browser's request key,
+   * and the note on the first history line.
+   */
+  async create(dto: CreateReservationDto, opts: { holdMinutes?: number; requestKey?: string; note?: string } = {}) {
     const vendorId = this.vendor();
     const status: InitialStatus = dto.status ?? 'confirmed';
     this.dates(dto.checkIn, dto.checkOut);
@@ -136,7 +141,7 @@ export class ReservationsService {
       await this.assertFree(room, dto.checkIn, dto.checkOut);
     }
     const reference = await this.newReference(room.propertyName);
-    const holdHours = dto.holdHours ?? DEFAULT_HOLD_HOURS;
+    const holdMinutes = opts.holdMinutes ?? (dto.holdHours ?? DEFAULT_HOLD_HOURS) * 60;
     const guestEmail = this.email(dto.guestEmail);
     const guestPhone = this.phone(dto.guestPhone);
     const guestId = await this.guests.forBooking({ guestId: dto.guestId, name: dto.guestName, email: guestEmail, phone: guestPhone });
@@ -144,17 +149,17 @@ export class ReservationsService {
     const [row] = await this.guarded(room, dto.checkIn, dto.checkOut, () => this.q(
       `INSERT INTO reservations (vendor_id, property_id, room_id, room_type_id, rate_plan_id, reference, status,
                                  check_in, check_out, adults, children, guest_name, guest_email, guest_phone, notes,
-                                 source, total_cents, quote, hold_expires_at, confirmed_at, created_by, guest_id)
+                                 source, total_cents, quote, hold_expires_at, confirmed_at, created_by, guest_id, request_key)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9::date, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb,
-               CASE WHEN $7 = 'hold' THEN now() + make_interval(hours => $19::int) END,
-               CASE WHEN $7 = 'confirmed' THEN now() END, $20, $21)
+               CASE WHEN $7 = 'hold' THEN now() + make_interval(mins => $19::int) END,
+               CASE WHEN $7 = 'confirmed' THEN now() END, $20, $21, $22)
        RETURNING id`,
       [vendorId, room.propertyId, room.id, room.roomTypeId, dto.ratePlanId ?? null, reference, status, dto.checkIn,
         dto.checkOut, dto.adults, children, dto.guestName.trim(), guestEmail, guestPhone,
-        blankToNull(dto.notes), dto.source ?? 'direct', totalCents, quote ? JSON.stringify(quote) : null, holdHours,
-        this.userId(), guestId],
+        blankToNull(dto.notes), dto.source ?? 'direct', totalCents, quote ? JSON.stringify(quote) : null, holdMinutes,
+        this.userId(), guestId, opts.requestKey ?? null],
     ));
-    await this.event(row.id, { kind: 'status', from: null, to: status, note: dto.override ? 'Sold with restrictions overridden' : null });
+    await this.event(row.id, { kind: 'status', from: null, to: status, note: opts.note ?? (dto.override ? 'Sold with restrictions overridden' : null) });
     if (dto.payments?.length) {
       if (status === 'enquiry') throw new BadRequestException('An enquiry takes no payments. Hold or confirm it first.');
       // In the same transaction: a booking whose deposit could not be asked
