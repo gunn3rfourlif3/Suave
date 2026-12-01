@@ -1,5 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
+import { headers } from 'next/headers';
 import { Branding, SUAVE_BRAND, brandKeyFromHost, isPlatformHostFor } from './brand-shared';
 import { API_BASE } from './config';
 
@@ -22,8 +23,12 @@ const LOOKUP_TIMEOUT_MS = 1200;
 export const resolveBrand = cache(async (host: string): Promise<Branding> => {
   if (isPlatformHostFor(host)) return SUAVE_BRAND;
   try {
+    // The visitor's address, passed on: without it every page render reaches
+    // the API from this server's one address and shares one rate-limit bucket.
+    const forwarded = headers().get('x-forwarded-for');
     const res = await fetch(`${SERVER_API_BASE}/branding/${encodeURIComponent(brandKeyFromHost(host))}`, {
       cache: 'no-store',
+      headers: forwarded ? { 'x-forwarded-for': forwarded } : undefined,
       signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     });
     if (!res.ok) return SUAVE_BRAND;

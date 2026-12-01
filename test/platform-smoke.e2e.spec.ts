@@ -116,6 +116,15 @@ run('platform core smoke (database)', () => {
       }
       expect((await e.call('GET', '/public/booking/site?site=nobody-claims-this.example')).status).toBe(404);
       expect((await e.call('GET', '/public/booking/site?site=Bad%20Key')).status).toBe(400);
+      // Calendar sync and reports need a session; an export calendar nobody holds the token for is 404.
+      for (const [m, path] of [['GET', `/ical?propertyId=${nobody}`], ['POST', '/ical/feeds'], ['PATCH', `/ical/feeds/${nobody}`],
+        ['POST', `/ical/feeds/${nobody}/sync`], ['POST', `/ical/events/${nobody}/dismiss`], ['POST', `/ical/rooms/${nobody}/rotate`],
+        ['GET', `/reports/performance?propertyId=${nobody}&from=2026-12-01&to=2026-12-02`],
+        ['GET', `/reports/pace?propertyId=${nobody}&from=2026-12-01&to=2026-12-02`]]) {
+        expect([path, (await e.call(m, path, m === 'GET' ? undefined : {})).status]).toEqual([path, 401]);
+      }
+      expect((await e.call('GET', `/public/ical/${'0'.repeat(48)}/all.ics`)).status).toBe(404);
+      expect((await e.call('GET', '/public/ical/short/all.ics')).status).toBe(404);
     });
   });
 

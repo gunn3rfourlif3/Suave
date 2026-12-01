@@ -1,4 +1,5 @@
 import { Controller, Get, Param } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { BrandingService } from './branding.service';
 
 /**
@@ -10,7 +11,9 @@ import { BrandingService } from './branding.service';
 export class BrandingController {
   constructor(private readonly branding: BrandingService) {}
 
-  @Get(':slug')
+  // Asked on every page render (the web server forwards the visitor's address),
+  // so the default 120 a minute is too tight for a busy front desk.
+  @Get(':slug') @Throttle({ default: { limit: 600, ttl: 60_000 } })
   get(@Param('slug') slug: string) {
     return this.branding.resolve(slug);
   }

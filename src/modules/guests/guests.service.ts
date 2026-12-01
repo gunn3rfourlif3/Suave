@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { TenantContextService } from '@common/tenancy/tenant-context.service';
 import { rowsOf } from '@common/database/rows';
 import { encryptedJson } from '@common/security/pii-crypto';
@@ -14,6 +14,7 @@ const COLS = `g.id, g.name, g.preferred_name AS "preferredName", g.email, g.phon
   g.vip, g.vip_note AS "vipNote", g.tags, g.preferences, g.notes, g.identity_kind AS "identityKind",
   g.identity_last4 AS "identityLast4", g.special_consent_at AS "specialConsentAt",
   g.marketing_consent AS "marketingConsent", g.marketing_consent_at AS "marketingConsentAt",
+  g.erased_at AS "erasedAt", g.erased_reason AS "erasedReason",
   g.created_at AS "createdAt", g.updated_at AS "updatedAt"`;
 
 /** Stays that happened or will: what a guest's history and spend are made of. */
@@ -248,8 +249,9 @@ export class GuestsService {
    */
   async forBooking(i: { guestId?: string; name: string; email: string | null; phone: string | null }): Promise<string> {
     if (i.guestId) {
-      const [hit] = await this.q(`SELECT id FROM guests WHERE id = $1`, [i.guestId]);
+      const [hit] = await this.q(`SELECT id, erased_at AS "erasedAt" FROM guests WHERE id = $1`, [i.guestId]);
       if (!hit) throw new NotFoundException('Guest not found');
+      if (hit.erasedAt) throw new ConflictException('This guest\'s personal information was erased. Book them as a new guest.');
       return hit.id;
     }
     if (i.email) {
@@ -272,6 +274,9 @@ export class GuestsService {
   private async current(id: string) {
     const [row] = await this.q(`SELECT ${COLS} FROM guests g WHERE g.id = $1 FOR UPDATE OF g`, [id]);
     if (!row) throw new NotFoundException('Guest not found');
+    // Erasure is final (POPIA): writing details back onto the profile would
+    // quietly undo it. A returning guest gets a new profile.
+    if (row.erasedAt) throw new ConflictException('This guest\'s personal information was erased. Add them as a new guest.');
     return row as any;
   }
 

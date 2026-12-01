@@ -58,6 +58,16 @@ export default function CalendarPage() {
     rates.bundle(propertyId).then((b) => setPlans(b.plans.filter((p) => p.active))).catch(() => setPlans([]));
   }, [propertyId]);
 
+  // Today's "New reservation" lands here with ?new=1: open the booking panel on the first room, from today.
+  useEffect(() => {
+    if (!property || typeof window === 'undefined') return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('new') !== '1') return;
+    const room = property.rooms.find((r) => r.active) ?? property.rooms[0];
+    if (room) setPanel({ kind: 'new', roomId: room.id, checkIn: todayIn(property.timezone) });
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [property]);
+
   const load = useCallback(async () => {
     if (!propertyId || !start) return;
     try {

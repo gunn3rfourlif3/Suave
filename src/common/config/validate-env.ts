@@ -23,6 +23,16 @@ export function validateEnv(): void {
   require('PII_ENCRYPTION_KEY');       // guest ID, special personal information, banking
   require('DATABASE_URL');
   require('REDIS_URL');
+  // Without its own URL the API falls back to DATABASE_URL, the owner role,
+  // which bypasses RLS: every vendor would see every other vendor's guests.
+  if (isProd) {
+    const app = process.env.APP_DATABASE_URL;
+    let user = '';
+    try { user = app ? decodeURIComponent(new URL(app).username) : ''; } catch { user = ''; }
+    if (!app) errors.push('APP_DATABASE_URL must be set in production (the API must not connect as the owner role)');
+    else if (user !== 'suave_app') errors.push('APP_DATABASE_URL must connect as suave_app, the role RLS applies to');
+    if (!process.env.SENTRY_DSN) warns.push('SENTRY_DSN is unset: errors in production will only reach the container log');
+  }
 
   // OTP codes must never be printed to logs in production, and at least one
   // channel in the delivery cascade must actually have a provider configured.

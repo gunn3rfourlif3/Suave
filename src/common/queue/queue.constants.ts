@@ -20,6 +20,10 @@ export const JOB_RELEASE_PAYMENTS = 'release-payments';
 export const QUEUE_MESSAGING = 'messaging';
 export const JOB_RUN_AUTOMATIONS = 'run-automations';
 
+// Day 15: reads Airbnb, Booking.com and other channel calendars into reservations.
+export const QUEUE_ICAL = 'ical';
+export const JOB_SYNC_CALENDARS = 'sync-calendars';
+
 // Day 16: POPIA retention purges.
 export const QUEUE_RETENTION = 'retention';
 export const JOB_PURGE_EXPIRED_PII = 'purge-expired-pii';

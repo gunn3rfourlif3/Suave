@@ -54,11 +54,22 @@ export interface Guest {
   language: string | null; company: string | null; vip: boolean; vipNote: string | null; tags: string[]; preferences: string[];
   notes: string | null; identityKind: IdKind | null; identityLast4: string | null; specialConsentAt: string | null;
   marketingConsent: boolean; marketingConsentAt: string | null; createdAt: string; special: Special | null;
+  /** Set once the profile's personal information has been erased (POPIA); it is then read-only. */
+  erasedAt: string | null; erasedReason: string | null;
   occasions: Occasion[]; consents: Consent[]; stays: GuestStay[];
   stats: { stays: number; nights: number; spentCents: number; cancelled: number; noShows: number };
 }
 
 export type GuestInput = Partial<Pick<Guest, 'name' | 'preferredName' | 'email' | 'phone' | 'country' | 'language' | 'company' | 'vip' | 'vipNote' | 'tags' | 'preferences' | 'notes'>>;
+/** Mirrors the API's RetentionPolicy (src/modules/retention/retention.rules.ts). */
+export interface RetentionPolicy { careNotesDays: number; identityDays: number; guestDays: number; enquiryDays: number; otpHours: number }
+
+/** "1827 days" reads better as "5 years". */
+export function retentionSpan(days: number): string {
+  if (days >= 365 && days % 365 <= 2) return `${Math.round(days / 365)} year${Math.round(days / 365) === 1 ? '' : 's'}`;
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
 export interface Identity { kind: IdKind; number: string; country: string | null; expires: string | null }
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -71,6 +82,10 @@ export const guests = {
     return req<GuestSummary[]>(`/guests?${p.toString()}`);
   },
   get: (id: string) => req<Guest>(`/guests/${id}`),
+  /** Owners and managers; refused while a stay is live or a folio open. Cannot be undone. */
+  erase: (id: string, reason: string) =>
+    req<{ id: string; erased: true; stays: number; messages: number; deliveries: number }>(`/guests/${id}/erase`, json('POST', { reason })),
+  retentionPolicy: () => req<RetentionPolicy>('/retention/policy'),
   create: (b: GuestInput) => req<Guest>('/guests', json('POST', b)),
   update: (id: string, b: GuestInput) => req<Guest>(`/guests/${id}`, json('PATCH', b)),
   setIdentity: (id: string, b: { kind: IdKind; number: string; country?: string | null; expires?: string | null }) =>

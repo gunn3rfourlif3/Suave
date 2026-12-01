@@ -1,0 +1,74 @@
+# Suave, behind one Caddy. Adapted from PMS0.3's deploy/Caddyfile.
+#
+# Platform hosts have fixed blocks. Everything else (a property's subdomain
+# such as kloof-house.<domain>, its book. host, and a property's own domain
+# like kloofhouse.co.za) is served by the catch-all at the bottom with
+# on-demand TLS: Caddy asks the API whether it may get a certificate for the
+# name first (GET /api/public/tls-check?domain=…, answered by the
+# SECURITY DEFINER tls_host_allowed()), so nobody can point a random domain
+# here and make Caddy request certificates for it.
+#
+# Environment (compose.prod.yml): PLATFORM_DOMAIN, ACME_EMAIL.
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://api:3100/api/public/tls-check
+	}
+	# No trusted_proxies, on purpose: Caddy then sets X-Forwarded-For from the
+	# connecting address and replaces whatever the client sent, so the API's
+	# rate limits see the guest and a guest cannot pose as someone else.
+}
+
+(headers) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+# The back office and the booking site are one Next app; /api goes to the API
+# on every host, so the browser bundle needs no hostname (web/Dockerfile).
+(suave) {
+	import headers
+	handle /api/* {
+		reverse_proxy api:3100
+	}
+	@assets path /_next/static/*
+	handle @assets {
+		header Cache-Control "public, max-age=31536000, immutable"
+		reverse_proxy web:3101
+	}
+	handle {
+		reverse_proxy web:3101 {
+			header_down Cache-Control "no-cache"
+		}
+	}
+}
+
+app.{$PLATFORM_DOMAIN} {
+	import suave
+}
+
+# OTAs fetch calendars here and payment gateways post webhooks here; the
+# printed links (PUBLIC_API_BASE) point at this host.
+api.{$PLATFORM_DOMAIN} {
+	import headers
+	reverse_proxy api:3100
+}
+
+# No marketing site yet: the bare domain sends people to sign in.
+{$PLATFORM_DOMAIN}, www.{$PLATFORM_DOMAIN} {
+	import headers
+	redir https://app.{$PLATFORM_DOMAIN}{uri} 302
+}
+
+# Property subdomains, book. hosts and properties' own domains.
+https:// {
+	tls {
+		on_demand
+	}
+	import suave
+}

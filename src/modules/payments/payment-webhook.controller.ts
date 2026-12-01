@@ -3,6 +3,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
 import { PaymentsService } from './payments.service';
 
 /**
@@ -19,7 +20,9 @@ export class PaymentWebhookController {
 
   constructor(private readonly payments: PaymentsService) {}
 
-  @Post(':provider') @HttpCode(200)
+  // Gateways retry in bursts from a handful of addresses; the default 120 a
+  // minute could refuse a real payment notification during a busy hour.
+  @Post(':provider') @HttpCode(200) @Throttle({ default: { limit: 600, ttl: 60_000 } })
   async receive(@Param('provider') provider: string, @Req() req: RawBodyRequest<Request>) {
     const raw = req.rawBody ?? (typeof req.body === 'string' ? req.body : undefined);
     const out = await this.payments.webhook(provider, req.headers, raw);

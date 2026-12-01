@@ -40,6 +40,12 @@ const SENSITIVE_KEYS = [
   'vatnumber',
   // the encrypted blobs — already ciphertext, but no reason to ship them
   'sensitive', 'ct',
+  // Suave: guests' special personal information and what the desk writes
+  // about them. A failing PUT /guests/:id/special must not carry the allergy
+  // to an error tracker abroad; nor a guest's message text or ID number.
+  'allergies', 'dietary', 'health', 'accessibility', 'special', 'carenotes',
+  'notes', 'vipnote', 'preferences', 'guestname', 'preferredname', 'fullname',
+  'body', 'subject', 'identity', 'passport', 'number',
 ];
 
 /** SA ID: 13 digits. Also catches most long account numbers. */

@@ -1,0 +1,157 @@
+# Suave production stack for one VPS: Caddy (TLS) in front of web and api,
+# with Postgres and Redis on the internal network only. Adapted from PMS0.3's
+# deploy/compose.prod.yml; only Caddy publishes ports.
+#
+#   cp deploy/.env.prod.example deploy/.env.prod   # fill it in
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod up -d --build
+#
+# The migrate service runs every pending migration as the owner role and
+# exits; api starts only after it succeeded. See docs/DEPLOY.md (Day 17).
+name: suave
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: 3100
+  # Owner role: migrations only. The API itself connects as suave_app, the
+  # role RLS applies to (validate-env refuses to boot otherwise).
+  DATABASE_URL: postgres://suave:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/suave
+  APP_DATABASE_URL: postgres://suave_app:${SUAVE_APP_PASSWORD:?set SUAVE_APP_PASSWORD}@postgres:5432/suave
+  DB_SSL: "false"
+  REDIS_URL: redis://redis:6379
+  # Caddy and the web container sit on this network; their X-Forwarded-For is
+  # believed, a client's is not (src/common/config/trust-proxy.ts).
+  TRUST_PROXY: loopback, linklocal, uniquelocal
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+  PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?set PII_ENCRYPTION_KEY}
+  SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-10}
+  TRUSTED_DEVICE_DAYS: ${TRUSTED_DEVICE_DAYS:-30}
+  PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
+  CORS_ORIGINS: https://app.${PLATFORM_DOMAIN:?set PLATFORM_DOMAIN}
+  AUTH_BASE: https://app.${PLATFORM_DOMAIN}
+  WEB_BASE: https://app.${PLATFORM_DOMAIN}
+  PUBLIC_API_BASE: https://api.${PLATFORM_DOMAIN}/api
+  PLATFORM_DOMAIN: ${PLATFORM_DOMAIN}
+  PLATFORM_IP: ${PLATFORM_IP:-}
+  TLS_EXTRA_HOSTS: ${TLS_EXTRA_HOSTS:-}
+  OTP_CHANNELS: ${OTP_CHANNELS:-email}
+  SMTP_HOST: ${SMTP_HOST:?set SMTP_HOST}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SMTP_FROM: ${SMTP_FROM:?set SMTP_FROM}
+  SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Suave}
+  WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+  WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+  WHATSAPP_OTP_TEMPLATE: ${WHATSAPP_OTP_TEMPLATE:-suave_otp}
+  WHATSAPP_TEMPLATE_LANG: ${WHATSAPP_TEMPLATE_LANG:-en}
+  WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+  WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_FROM: ${TWILIO_FROM:-}
+  MESSAGE_CHANNELS: ${MESSAGE_CHANNELS:-email,whatsapp,sms}
+  INBOUND_EMAIL_ADDRESS: ${INBOUND_EMAIL_ADDRESS:-}
+  MESSAGE_INBOUND_SECRET: ${MESSAGE_INBOUND_SECRET:-}
+  # Payments: Peach. PEACH_MODE stays sandbox until the merchant account is live.
+  PAYMENT_PROVIDER: peach
+  PEACH_MODE: ${PEACH_MODE:-sandbox}
+  PEACH_BASE: ${PEACH_BASE:-https://testsecure.peachpayments.com}
+  PEACH_ENTITY_ID: ${PEACH_ENTITY_ID:?set PEACH_ENTITY_ID}
+  PEACH_ACCESS_TOKEN: ${PEACH_ACCESS_TOKEN:?set PEACH_ACCESS_TOKEN}
+  PEACH_WEBHOOK_SECRET: ${PEACH_WEBHOOK_SECRET:?set PEACH_WEBHOOK_SECRET}
+  STORAGE_DRIVER: local
+  MEDIA_DIR: /data/media
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  APP_RELEASE: ${APP_RELEASE:-}
+  # POPIA retention (src/modules/retention/retention.rules.ts); unset = the defaults there.
+  RETENTION_CARE_NOTES_DAYS: ${RETENTION_CARE_NOTES_DAYS:-}
+  RETENTION_IDENTITY_DAYS: ${RETENTION_IDENTITY_DAYS:-}
+  RETENTION_GUEST_DAYS: ${RETENTION_GUEST_DAYS:-}
+  RETENTION_ENQUIRY_DAYS: ${RETENTION_ENQUIRY_DAYS:-}
+  RETENTION_OTP_HOURS: ${RETENTION_OTP_HOURS:-}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PLATFORM_DOMAIN: ${PLATFORM_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web, api]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: suave
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: suave
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U suave -d suave"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Sessions and job schedules live here: persisted, so a restart does not
+    # sign everyone out or forget the night audit's schedule.
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    build: { context: .., dockerfile: Dockerfile }
+    environment: *api-env
+    command: ["npm", "run", "migration:run:prod"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    build: { context: .., dockerfile: Dockerfile }
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - mediadata:/data/media
+
+  web:
+    build:
+      context: ../web
+      args:
+        NEXT_PUBLIC_API_BASE: /api
+        NEXT_PUBLIC_PLATFORM_DOMAIN: ${PLATFORM_DOMAIN}
+    restart: unless-stopped
+    environment:
+      # Server-side lookups (branding, booking-site host) go straight to the
+      # API container rather than out through Caddy and back.
+      API_INTERNAL_BASE: http://api:3100/api
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:
+  mediadata:

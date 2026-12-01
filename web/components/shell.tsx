@@ -22,6 +22,8 @@ const NAV: { href: string; label: string; roles?: string[] }[] = [
   { href: '/maintenance', label: 'Maintenance' },
   { href: '/properties', label: 'Properties' },
   { href: '/rates', label: 'Rates', roles: DESK },
+  { href: '/channels', label: 'Channels', roles: DESK },
+  { href: '/reports', label: 'Reports', roles: ['vendor_owner', 'manager'] },
 ];
 
 /**

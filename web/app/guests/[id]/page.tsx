@@ -5,7 +5,8 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { Button, Field, Notice } from '@/components/ui';
 import {
   callName, canRevealIdentity, CONSENT_METHODS, ConsentMethod, Guest, guests, ID_KINDS, IdKind, idKindLabel, Identity,
-  MARKETING_WORDING, MONTH_NAMES, OCCASION_KINDS, OccasionKind, occasionLabel, Special, SPECIAL_CONSENT_WORDING,
+  MARKETING_WORDING, MONTH_NAMES, OCCASION_KINDS, OccasionKind, occasionLabel, RetentionPolicy, retentionSpan, Special,
+  SPECIAL_CONSENT_WORDING,
 } from '@/lib/guests';
 import { rand, shortDate } from '@/lib/rates';
 import { STATUS_BAR, STATUS_LABELS } from '@/lib/reservation-status';
@@ -97,6 +98,12 @@ export default function GuestPage() {
 
       {err && <div className="mt-6"><Notice>{err}</Notice></div>}
 
+      {g.erasedAt ? (
+        <div className="mt-8"><Notice tone="info">
+          Personal information erased on {when(g.erasedAt)}{g.erasedReason ? ` (${g.erasedReason})` : ''}. The stays and their
+          accounts remain, without a name; invoices already issued are kept as the law requires. If this guest returns, add them as a new guest.
+        </Notice></div>
+      ) : (
       <div className="mt-8 grid gap-6 lg:grid-cols-2">
         <Section title="Details" action={editing !== 'details' && <Button variant="quiet" onClick={() => setEditing('details')}>Edit</Button>}>
           {editing === 'details' ? (
@@ -209,6 +216,7 @@ export default function GuestPage() {
           )}
         </Section>
       </div>
+      )}
 
       <section className="mt-6">
         <h2 className="font-display text-3xl font-light">Stays</h2>
@@ -248,7 +256,64 @@ export default function GuestPage() {
           </ul>
         </section>
       )}
+
+      {!g.erasedAt && canReveal && <Privacy g={g} onErased={load} />}
     </div>
+  );
+}
+
+/**
+ * Retention and erasure, for owners and managers. Erasure is final, so it
+ * asks for the reason in words (kept on the profile) and a second, deliberate
+ * step; the API refuses while a stay is live or a folio is open, and says so.
+ */
+function Privacy({ g, onErased }: { g: Guest; onErased: () => void }) {
+  const [policy, setPolicy] = useState<RetentionPolicy | null>(null);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { guests.retentionPolicy().then(setPolicy).catch(() => setPolicy(null)); }, []);
+
+  const erase = async () => {
+    setBusy(true); setErr('');
+    try { await guests.erase(g.id, reason.trim()); onErased(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <section className="card mt-8 p-8">
+      <h2 className="font-display text-2xl font-light">Privacy</h2>
+      {policy && (
+        <p className="mt-3 max-w-3xl text-[15px] text-muted">
+          Kept only as long as needed: care notes go {retentionSpan(policy.careNotesDays)} after a guest&rsquo;s last stay and
+          their identity document {retentionSpan(policy.identityDays)} after it. The whole profile is erased after{' '}
+          {retentionSpan(policy.guestDays)} without a stay or a message ({retentionSpan(policy.enquiryDays)} for someone who only enquired).
+        </p>
+      )}
+      {!open ? (
+        <div className="mt-5"><Button variant="quiet" onClick={() => setOpen(true)}>Erase personal information…</Button></div>
+      ) : (
+        <div className="mt-5 max-w-2xl space-y-4">
+          <p className="text-[15px]">
+            This removes {callName(g)}&rsquo;s name, contact details, preferences, occasions, care notes and identity document,
+            and the words of their messages. Their stays stay in the books without a name. It cannot be undone.
+          </p>
+          <Field label="Why" htmlFor="erase-reason" hint="Who asked, how and when: “Guest asked by email on 3 March.”">
+            <textarea id="erase-reason" className="input min-h-[80px] w-full" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          <label className="flex items-start gap-3 text-[15px]">
+            <input type="checkbox" className="mt-1" checked={sure} onChange={(e) => setSure(e.target.checked)} />
+            I understand this cannot be undone.
+          </label>
+          {err && <Notice>{err}</Notice>}
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={erase} disabled={busy || !sure || reason.trim().length < 3}>{busy ? 'Erasing…' : 'Erase'}</Button>
+            <Button variant="quiet" onClick={() => { setOpen(false); setSure(false); setErr(''); }}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

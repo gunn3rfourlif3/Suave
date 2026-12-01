@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
+import { Test, TestingModuleBuilder } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as net from 'node:net';
 import { AppModule } from '../../src/app.module';
@@ -66,7 +66,8 @@ export interface E2eApp {
   close: () => Promise<void>;
 }
 
-export async function bootE2eApp(): Promise<E2eApp> {
+/** `configure` lets a spec stand in a provider (a fake OTA calendar, say) before the app compiles. */
+export async function bootE2eApp(configure?: (b: TestingModuleBuilder) => TestingModuleBuilder): Promise<E2eApp> {
   if (!process.env.APP_DATABASE_URL) {
     throw new Error('APP_DATABASE_URL must point at the app role, or this would test the owner role, which bypasses RLS.');
   }
@@ -84,6 +85,7 @@ export async function bootE2eApp(): Promise<E2eApp> {
     console.warn(`\n  ⚠ No Redis at ${redisUrl}: sessions use an in-memory store for this run. The Redis path is NOT exercised.\n`);
     builder = builder.overrideProvider(SessionStore).useValue(new MemorySessionStore());
   }
+  if (configure) builder = configure(builder);
   // As main.ts: raw bodies and a text parser, for the payment webhooks.
   const app = (await builder.compile()).createNestApplication<NestExpressApplication>({ rawBody: true });
   app.useBodyParser('text', { type: 'text/plain', limit: '256kb' });

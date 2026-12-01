@@ -33,6 +33,8 @@ src/                NestJS 11 API
                     housekeeping (room status, tasks, maintenance tickets, the board)
                     messaging (templates, automations, guest inbox, reply webhooks)
                     booking (the public direct booking site and its settings)
+                    ical (channel calendar export and import, the sync job)
+                    reports (occupancy, ADR, RevPAR, channel mix, booking pace)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
@@ -269,6 +271,51 @@ property's name and brand colour (`public_branding`), both replaced in
 `1764200000000-BookingSites.ts` with unchanged signatures. Rules are pure in
 `src/modules/booking/booking.rules.ts` (`test/booking-rules.spec.ts`).
 
+**Calendar sync never double-books and never loops.** Each room has a secret
+`rooms.ical_token`; `/api/public/ical/<token>/<channel>.ics` (no session,
+SECURITY DEFINER `ical_room_for_token()` returns ids only) serves its active
+stays and out-of-order time as "Reserved"/"Not available", never a name.
+There is one export per channel (`airbnb.ics`, `booking_com.ics`, `all.ics`)
+and each leaves out the stays that came from that channel (`exportFor`), so
+nothing is sent back where it came from and a stale block cannot keep itself
+alive. Imports: `ical_feeds` (one per room and address; the address is a
+secret too, so the API only shows it masked) and `ical_events` (what the feed
+said, by UID, and what Suave did: `booked`, `conflict`, `echo`, `dismissed`,
+`removed`). The pure `src/modules/ical/ical.rules.ts`
+(`test/ical-rules.spec.ts`) decides: an event on free nights becomes a
+confirmed reservation with the channel as `source`, no price and no guest
+profile (`total_cents` 0); a block wholly under Suave's own bookings is an
+echo of Suave's export (Booking.com marks every event "CLOSED - Not
+available", so all of its events are blocks; Airbnb says "Reserved" for a
+booking, which over a Suave booking is always a conflict); anything else over
+a booking is a conflict naming the booking in the way, left for a person.
+Imports skip the quote, rate rules and out-of-order check (the guest has
+booked) but not the EXCLUDE constraint: a 23P01 under a savepoint becomes a
+conflict. A channel's date change moves the booking (or records a conflict
+and leaves it); an event the feed stops listing cancels its future booking
+through `ReservationsService.setStatus`; started or past stays, and ones the
+desk cancelled, are the desk's and the feed no longer touches them. A body
+that is not a VCALENDAR changes nothing (`feedProblem`), because an error
+page read as "no events" would cancel every import. `apply()` holds the
+feed's row lock, so the worker and "Sync now" cannot import one event twice.
+`IcalSyncProcessor` runs every 5 minutes, reading each feed at most every 30
+(`ical_feeds_due()`), and fetches with no transaction open. `IcalFetcher` is
+an SSRF boundary: https only, every redirect re-checked, names resolved and
+refused if any address is private, 10 s and 2 MB caps;
+`ICAL_ALLOW_PRIVATE_HOSTS=true` allows http and localhost in development only.
+Owners and managers link feeds and see export addresses; the desk sees
+feeds, health and conflicts, syncs and dismisses.
+
+**Reports compute in one pure place.** `src/modules/reports/report.rules.ts`
+(`test/report-rules.spec.ts`) holds the definitions; the service only gathers
+rooms, stays and out-of-order spans (from `room_status_events`, each move into
+out_of_order lasting to the room's next move). Sold = confirmed, checked in or
+out; room revenue = `nightCharges` less VAT and levy, so reports and folios
+agree to the cent; ADR leaves out unpriced channel imports, RevPAR does not.
+Pace counts a stay on the books from `confirmed_at` (or `created_at` for a
+stay that skipped confirming) until `cancelled_at`; last year is 364 days back
+so weekdays line up. Owners and managers only.
+
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER
 `revenue_recognition_due()` (property timezone decides "slept"), and charges
@@ -395,6 +442,12 @@ a production server, and no destructive commands (`down -v`, `rm -rf`,
   failed lookup serves the back office. The site's own calls carry no token
   (`web/lib/booking.ts`), so staff testing in a signed-in browser see what a
   guest sees.
+- `/channels` is calendar sync (conflicts first, then each room's export
+  addresses and the feeds it reads); `/reports` is owners' and managers'.
+  `web/lib/ical.ts` copies the API's channel labels and `sourceFromUrl`
+  (`test/web-ical.spec.ts` pins them). Charts are hand-drawn SVG: one series
+  without a legend, two with a legend, end labels and last year dashed, a
+  "Show as a table" under each.
 - Don't `npm install` in a Linux VM straight into this Windows checkout: Next's
   SWC binary is per-platform. Checks run in a scratch copy.
 

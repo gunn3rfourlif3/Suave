@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import dataSource from '../src/common/database/data-source';
 import { rowsOf } from '../src/common/database/rows';
 import { CHART } from '../src/modules/ledger/chart';
+import { demoHistory } from './demo-history';
 import { DEFAULT_TEMPLATES, preview, renderTemplate, stayVars } from '../src/modules/messaging/messaging.rules';
 
 /**
@@ -323,6 +324,53 @@ async function main() {
     }
   }
 
+  // ---- Demo history (Day 16): four months back, two ahead, for Reports and stay histories; added once ----
+  let history = 0;
+  const [hasHistory] = await q(`SELECT 1 FROM reservations WHERE vendor_id = $1 AND reference LIKE 'KH-H%' LIMIT 1`, [vendor.id]);
+  if (!hasHistory) {
+    const roomRows = await q<{ id: string; name: string; room_type_id: string; code: string; max_occupancy: number; max_adults: number | null; max_children: number | null }>(
+      `SELECT r.id, r.name, r.room_type_id, t.code, t.max_occupancy, t.max_adults, t.max_children FROM rooms r JOIN room_types t ON t.id = r.room_type_id
+        WHERE r.property_id = $1 AND r.deleted_at IS NULL ORDER BY r.name`, [property.id]);
+    // Rack rate with the seeded seasons' uplift: a demo figure, not a quote.
+    const nightly = (code: string, date: string) => {
+      const base = RATES.base[code] ?? 3000;
+      const season = RATES.seasons.filter((x) => x.uplift && date >= x.start && date <= x.end).sort((a, b) => b.priority - a.priority)[0];
+      return Math.round(base * (season?.uplift ?? 1));
+    };
+    const plan = demoHistory({
+      today,
+      rooms: roomRows.map((r) => ({ name: r.name, code: r.code, maxAdults: r.max_adults ?? r.max_occupancy, maxChildren: r.max_children ?? 0 })),
+      nightly,
+    });
+    for (const h of plan) {
+      const room = roomRows.find((r) => r.name === h.room)!;
+      let [g] = await q<{ id: string }>(`SELECT id FROM guests WHERE vendor_id = $1 AND email = $2`, [vendor.id, h.guest.email]);
+      if (!g) [g] = await q<{ id: string }>(`INSERT INTO guests (vendor_id, name, email) VALUES ($1, $2, $3) RETURNING id`, [vendor.id, h.guest.name, h.guest.email]);
+      const booked = `${h.checkIn}T09:00:00+02:00`;
+      try {
+        const [{ id }] = await q<{ id: string }>(
+          `INSERT INTO reservations (vendor_id, property_id, room_id, room_type_id, rate_plan_id, reference, status, check_in, check_out,
+                                     adults, children, guest_name, guest_email, guest_id, source, total_cents, created_at, confirmed_at,
+                                     checked_in_at, checked_out_at, cancelled_at, cancellation_reason)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                   $17::timestamptz - make_interval(days => $18), $17::timestamptz - make_interval(days => $18),
+                   CASE WHEN $7 = 'checked_out' THEN $8::date + time '14:00' END,
+                   CASE WHEN $7 = 'checked_out' THEN $9::date + time '10:00' END,
+                   CASE WHEN $7 = 'cancelled' THEN $17::timestamptz - make_interval(days => $18 / 2) END,
+                   CASE WHEN $7 = 'cancelled' THEN 'Demo: plans changed' END)
+           RETURNING id`,
+          [vendor.id, property.id, room.id, room.room_type_id, bb?.id ?? null, h.ref, h.status, h.checkIn, h.checkOut,
+            h.adults, h.children, h.guest.name, h.guest.email, g.id, h.source, h.totalCents, booked, h.leadDays]);
+        await q(`INSERT INTO reservation_events (vendor_id, reservation_id, from_status, to_status, note) VALUES ($1, $2, NULL, $3, 'Demo history')`,
+          [vendor.id, id, h.status]);
+        history += 1;
+      } catch (e: any) {
+        // A real booking already on those nights wins; the demo never forces one.
+        if (e?.code !== '23P01') throw e;
+      }
+    }
+  }
+
   // ---- Guest profiles for the demo bookings (by email; occasions once per kind) ----
   let guests = 0;
   let filled = 0;
@@ -465,7 +513,7 @@ async function main() {
       [vendor.id, a.code, a.name, a.type]);
   }
 
-  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}; ${templates} message templates${thread ? '; a demo guest thread' : ''}${site ? '; the booking site, online' : ''}`);
+  console.log(`Seeded ${KLOOF_HOUSE.name} (${vendor.id}) with ${STAFF.map((s) => s.email).join(', ')}; ${ROOM_TYPES.length} room types, ${rooms} rooms; ${RATES.plans.length} rate plans, ${prices} prices; ${stays} new demo bookings, ${history ? `${history} past and future demo stays, ` : ''}${guests} new guest profiles, ${filled} filled in${hk ? '; housekeeping demo state' : ''}; ${templates} message templates${thread ? '; a demo guest thread' : ''}${site ? '; the booking site, online' : ''}`);
   await dataSource.destroy();
 }
 
