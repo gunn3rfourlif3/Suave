@@ -33,7 +33,8 @@ return {hits, redis.call('PTTL', KEYS[1]), 0, 0}
 
 /** Redis answers in milliseconds; the guard's record is in whole seconds (Retry-After). */
 export function recordFromReply(reply: unknown): ThrottlerStorageRecord {
-  const [hits, ttlMs, blocked, blockMs] = (Array.isArray(reply) ? reply : []).map((v) => Number(v) || 0);
+  const r = Array.isArray(reply) ? reply : [];
+  const [hits, ttlMs, blocked, blockMs] = [0, 1, 2, 3].map((k) => Number(r[k]) || 0);
   return {
     totalHits: hits,
     timeToExpire: Math.max(0, Math.ceil(ttlMs / 1000)),

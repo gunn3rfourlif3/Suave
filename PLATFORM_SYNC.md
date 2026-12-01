@@ -26,11 +26,11 @@ To see what changed upstream since the copy:
 | `src/common/email/email-mark.ts` | same |  |
 | `src/common/email/email.ts` | adapted | Seal in Cypress palette; square, flat, no gradients |
 | `src/common/observability/all-exceptions.filter.ts` | same |  |
-| `src/common/observability/error-reporter.ts` | same |  |
+| `src/common/observability/error-reporter.ts` | adapted | Day 16: posts to the DSN's envelope endpoint when `@sentry/node` is absent; `flush()`; `job` tag |
 | `src/common/observability/health.controller.ts` | same |  |
 | `src/common/observability/logging.interceptor.ts` | same |  |
 | `src/common/observability/observability.module.ts` | same |  |
-| `src/common/observability/scrub.ts` | same |  |
+| `src/common/observability/scrub.ts` | adapted | Day 16: guest keys (care notes, notes, message body, identity) redacted by name |
 | `src/common/observability/security-headers.middleware.ts` | same |  |
 | `src/common/phone/e164.ts` | same |  |
 | `src/common/queue/queue.constants.ts` | adapted | Suave queues (reservations, ledger, retention) |
@@ -69,7 +69,7 @@ To see what changed upstream since the copy:
 | `src/modules/auth/roles.decorator.ts` | same | No partners, no lease-pending gate, no deployment profile; impersonation role manager |
 | `src/modules/auth/roles.guard.ts` | same | No partners, no lease-pending gate, no deployment profile; impersonation role manager |
 | `src/modules/auth/session-store.service.ts` | same | No partners, no lease-pending gate, no deployment profile; impersonation role manager |
-| `src/modules/branding/branding.controller.ts` | same |  |
+| `src/modules/branding/branding.controller.ts` | adapted | Day 16: 600/min throttle (asked on every page render) |
 | `src/modules/branding/branding.module.ts` | same |  |
 | `src/modules/branding/branding.service.ts` | same |  |
 | `src/modules/branding/branding.types.ts` | adapted | Default theme is Suave's |
@@ -93,7 +93,7 @@ To see what changed upstream since the copy:
 | `src/modules/me/me.service.ts` | adapted | Profile only |
 | `src/modules/media/media.controller.ts` | adapted | Role manager |
 | `src/modules/media/media.module.ts` | same |  |
-| `src/modules/media/media.service.ts` | same |  |
+| `src/modules/media/media.service.ts` | adapted | Day 16: links built with `publicApiUrl`, so they carry `/api` |
 | `src/providers/notification/cascade.ts` | same | Default sender, bucket and port |
 | `src/providers/notification/console.providers.ts` | same | Default sender, bucket and port |
 | `src/providers/notification/http.providers.ts` | adapted | Default sender, bucket and port |
@@ -103,7 +103,7 @@ To see what changed upstream since the copy:
 | `src/providers/storage/s3.provider.ts` | adapted | Default sender, bucket and port |
 | `src/providers/storage/storage-provider.interface.ts` | same | Default sender, bucket and port |
 | `src/providers/storage/storage.module.ts` | same | Default sender, bucket and port |
-| `Dockerfile` | adapted | Port 3100 |
+| `Dockerfile` | adapted | Port 3100; Day 16: runs as `node`, owns /data/media |
 | `.dockerignore` | adapted | web/ instead of web-admin and mobile apps |
 | `tsconfig.json` | same |  |
 | `tsconfig.build.json` | adapted | web/ instead of web-admin and mobile apps |
@@ -204,3 +204,22 @@ ACI result codes, AES-256-GCM webhook decryption, live-host guard),
 `src/providers/payment/dev.provider.ts`. PMS0.3 has no Peach webhook
 decryption yet; `peach-protocol.ts` may be worth carrying back if Locare ever
 switches its collection rail to Peach.
+
+## Day 16 (2026-11-29 plan day, done 2026-11-30 to 12-01) from PMS0.3 @ `3e98ede`
+
+All **adapted**. Changes to files copied earlier are noted in the tables above.
+
+| File | From PMS0.3 | Notes |
+|---|---|---|
+| `deploy/compose.prod.yml` | `deploy/compose.prod.yml` | Suave services only (caddy, postgres, redis, migrate, api, web); a one-shot `migrate` as the owner role before api starts; api as `suave_app` with `TRUST_PROXY`; Peach, retention and Sentry settings; no demo stack, mobile or marketing apps |
+| `deploy/Caddyfile` | `deploy/Caddyfile` | app./api./bare-domain blocks for `{$PLATFORM_DOMAIN}`; one on-demand-TLS catch-all for property subdomains, book. hosts and own domains, asked of `/api/public/tls-check`; HSTS and nosniff; no Locare or demo hosts |
+| `deploy/backup.sh` | `deploy/backup.sh` | Custom-format `pg_dump` plus a media tar, umask 077, written to a `.part` then moved, optional gpg and rclone off-box copy |
+| `deploy/restore-test.sh` | `deploy/restore-test.sh` | `pg_restore` into a throwaway database; checks forced RLS, suave_app grants, SECURITY DEFINER count, the reservation EXCLUDE and the ledger in Suave's `*_cents` columns |
+| `web/Dockerfile` | `web-admin/Dockerfile` | Context is `web/` (no shared dir); relative `/api`; `HOSTNAME=0.0.0.0`; runs as a non-root user |
+| `.github/workflows/ci.yml` | `.github/workflows/ci.yml` | Postgres and Redis services, so DB specs run; migrate, seed twice, full jest; lint blocking; web build; Docker image builds, compose and Caddyfile validation |
+
+**For PMS0.3 (not changed here):** its API sets no `trust proxy`, so behind
+Caddy every client shares one rate-limit bucket (the OTP limit of 5 a minute is
+then 5 a minute for everyone). Suave's fixes are in `src/common/config/trust-proxy.ts`
+and `src/main.ts`.
+

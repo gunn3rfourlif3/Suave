@@ -35,10 +35,14 @@ src/                NestJS 11 API
                     booking (the public direct booking site and its settings)
                     ical (channel calendar export and import, the sync job)
                     reports (occupancy, ADR, RevPAR, channel mix, booking pace)
+                    retention (POPIA retention job, guest erasure on request)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
 web/                Next.js 14 App Router + Tailwind (port 3101)
-test/               Jest specs
+test/               Jest specs (test/support/expected-grants.ts: the grants list)
+scripts/            seed.ts, demo-history.ts (the seed's reports data)
+deploy/             compose.prod.yml, Caddyfile, backup.sh, restore-test.sh
+.github/workflows/  ci.yml (Postgres and Redis services; DB specs run there)
 docs/               BUILD_PLAN.md and design notes
 ```
 
@@ -316,6 +320,77 @@ Pace counts a stay on the books from `confirmed_at` (or `created_at` for a
 stay that skipped confirming) until `cancelled_at`; last year is 364 days back
 so weekdays line up. Owners and managers only.
 
+**Every table is in `test/support/expected-grants.ts`, with exactly its
+grants.** A new table means a new line there, deliberately. Two specs hold
+everything to it: `test/migrations-rls.spec.ts` reads the migrations as text
+(no database): each vendor-scoped table has ENABLE and FORCE RLS and a policy
+keyed on `app.current_vendor_id` with an identical WITH CHECK, in the same
+migration; grants add up to the list; no later migration widens one; every
+SECURITY DEFINER function sets `search_path`. `test/rls-isolation.spec.ts`
+checks a migrated, seeded database: suave_app is not superuser, cannot bypass
+RLS and owns nothing; table and column privileges equal the list; PUBLIC has
+nothing; every SECURITY DEFINER function is closed to PUBLIC (Postgres grants
+EXECUTE to PUBLIC by default: `REVOKE ALL ON FUNCTION … FROM PUBLIC` in the
+migration that creates one); and on every tenant table a vendor sees all of
+its own rows and none of another's, an empty vendor and no vendor see
+nothing, a row written into another vendor is refused by the policy (42501),
+and no UPDATE reaches another vendor's rows. Both run in CI.
+
+**POPIA retention runs itself; erasure is on request.** The pure
+`src/modules/retention/retention.rules.ts` (`test/retention-rules.spec.ts`)
+decides: care notes go 30 days and the identity document 90 days after the
+last stay; a guest idle 1827 days (365 if they never stayed) is erased;
+sign-in codes go after 24 hours. Periods come from `RETENTION_*` env, raised
+to floors so a typo cannot wipe live data. Nothing is touched while a stay is
+live, and a profile with an open folio is not erased. `RetentionProcessor`
+runs every 6 hours, vendor by vendor through `TenantRunner`; it never bumps
+`guests.updated_at` (that feeds "last activity"). Owners and managers erase
+on request (`POST /guests/:id/erase` with a reason, refused while a stay is
+live or a folio open): the profile keeps its id and stays but loses name,
+contact, preferences, notes, VIP note, identity, care notes and marketing
+consent (`ck_guests_erased_empty` refuses any left behind), occasions are
+deleted, its bookings' guest name becomes "Erased guest" and contact goes,
+and `erase_guest_traces()` (SECURITY DEFINER, the caller's own vendor only)
+redacts the guest's message text and document-delivery addresses, which
+suave_app cannot rewrite itself. An erased profile is read-only
+(`GuestsService.current()` refuses) and cannot take a new booking. Invoices
+and consent records stay: VAT records are kept five years by law.
+
+**Rate limits are shared and see the real client.** `ThrottlerModule` counts
+in Redis (`src/common/throttle/redis-throttler.storage.ts`, one Lua call,
+falls back to in-memory counting when Redis is down; in-memory under jest).
+`main.ts` sets Express's `trust proxy` from `TRUST_PROXY`
+(`src/common/config/trust-proxy.ts`: private hops in production, none in
+development, never "every hop"), because behind Caddy `req.ip` is otherwise
+Caddy's and every guest shares one bucket. The web server forwards the
+visitor's `X-Forwarded-For` on its branding lookup for the same reason.
+Default 120/min per route per client; tighter on sign-in and booking, wider
+on branding, iCal export and webhooks.
+
+**Errors reach the tracker with nothing but `SENTRY_DSN`.** Without
+`@sentry/node` installed (Suave does not ship it), `ErrorReporter` posts
+scrubbed events to the DSN's envelope endpoint (`sentry-envelope.ts`; any
+Sentry-compatible collector). `ReportingLogger` sends every `Logger.error`
+too, so the jobs' per-item failures are reported; contexts that report for
+themselves (the exception filter) are skipped. Unhandled rejections are
+reported; an uncaught exception is reported, flushed, and the process exits.
+`scrub.ts` redacts guests' care notes, notes, message bodies and identity by
+key name, and emails, phones and long digit runs anywhere.
+
+**Links to the API go through `publicApiUrl()`** (`src/common/config/public-api.ts`):
+`PUBLIC_API_BASE` is written with and without `/api`, and every route sits
+under `/api`.
+
+**Production is `deploy/compose.prod.yml`.** Only Caddy publishes ports. A
+one-shot `migrate` service runs migrations as the owner role; `api` starts
+after it and connects as `suave_app` (`validate-env` refuses production
+without `APP_DATABASE_URL` as suave_app, and warns without `SENTRY_DSN`).
+Caddy serves app./api./the bare domain by name and everything else (property
+subdomains, book. hosts, own domains) by on-demand TLS, asking
+`/api/public/tls-check`. The web image is built with a relative `/api`.
+`deploy/backup.sh` (nightly, custom-format dump plus media, optional gpg and
+off-box copy) and `deploy/restore-test.sh` (monthly) look after the data.
+
 **The night audit** (`RevenueRecognitionProcessor`) runs hourly, finds stays
 with slept, uncharged nights through SECURITY DEFINER
 `revenue_recognition_due()` (property timezone decides "slept"), and charges
@@ -367,7 +442,10 @@ every response.
   ledger must roll back (see `test/initial-schema.spec.ts`: one transaction,
   `SET LOCAL ROLE suave_app`, `SET CONSTRAINTS ALL IMMEDIATE` to fire the check).
 - Seed: `npm run seed` — Kloof House, `owner@demo.test` (vendor_owner) and
-  `frontdesk@demo.test` (front_desk). Idempotent.
+  `frontdesk@demo.test` (front_desk). Idempotent. Adds, once, about four
+  months of past stays and two of future bookings (`scripts/demo-history.ts`,
+  deterministic, refs `KH-H…`, invented guests at `@guest.test`) so Reports
+  has data; the week around the seed day is left to the demo bookings.
 
 ## Local development
 
