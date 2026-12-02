@@ -22,8 +22,8 @@ Requires Node 20+ and Docker Desktop.
 copy .env.example .env      # then set JWT_SECRET and PII_ENCRYPTION_KEY
 npm install
 docker compose up -d        # Postgres :5434, Redis :6381 (Suave's own stack)
-npm run migration:run       # from Day 2
-npm run seed                # from Day 2
+npm run migration:run
+npm run seed                # demo property and guests: never in production
 npm run start:dev           # API on http://localhost:3100/api/health
 ```
 
@@ -45,4 +45,15 @@ window. `localhost` renders as Kloof House (`NEXT_PUBLIC_VENDOR_SLUG`).
 npx tsc --noEmit -p tsconfig.build.json   # API typecheck
 cd web; npx tsc --noEmit; cd ..           # web typecheck
 npx jest                                  # tests; DB-backed specs skip without Postgres
+npx eslint "{src,test}/**/*.ts"           # lint (correctness only)
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of this against real Postgres and
+Redis, plus the web build and the Docker images.
+
+## Production
+
+- `docs/DEPLOY.md`: server, DNS, configuration, first start, onboarding a
+  property (`node dist/cli/onboard.js`), backups, updates.
+- `docs/GO_LIVE_CHECKLIST.md`: everything to settle before the first real guest.
+- `docs/KNOWN_GAPS.md`: what v1 does not do yet, and what is not yet proven.

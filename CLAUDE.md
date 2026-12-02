@@ -38,12 +38,13 @@ src/                NestJS 11 API
                     retention (POPIA retention job, guest erasure on request)
                     (+ hospitality modules as the plan adds them)
   providers/        notification (cascade), storage, payment (Peach, dev)
+  cli/              onboard.ts: new operator, owner, staff, chart (no sign-up screen in v1)
 web/                Next.js 14 App Router + Tailwind (port 3101)
 test/               Jest specs (test/support/expected-grants.ts: the grants list)
 scripts/            seed.ts, demo-history.ts (the seed's reports data)
 deploy/             compose.prod.yml, Caddyfile, backup.sh, restore-test.sh
 .github/workflows/  ci.yml (Postgres and Redis services; DB specs run there)
-docs/               BUILD_PLAN.md and design notes
+docs/               BUILD_PLAN.md, DEPLOY.md, GO_LIVE_CHECKLIST.md, KNOWN_GAPS.md
 ```
 
 ## Non-negotiables
@@ -380,6 +381,16 @@ key name, and emails, phones and long digit runs anywhere.
 **Links to the API go through `publicApiUrl()`** (`src/common/config/public-api.ts`):
 `PUBLIC_API_BASE` is written with and without `/api`, and every route sits
 under `/api`.
+
+**Operators are onboarded from the command line.** v1 has no sign-up or
+staff screens: `src/cli/onboard.ts` (`npm run onboard -- …`, or
+`node dist/cli/onboard.js …` in the API image) creates the vendor, its owner
+and staff memberships and the chart of accounts as the owner role, in one
+transaction, idempotently (a role already held is never changed). Arguments
+are checked by the pure `onboard.rules.ts` (`test/onboard-rules.spec.ts`);
+slugs that are platform labels (`app`, `api`, `book`, `www` …) are refused.
+`docs/KNOWN_GAPS.md` tracks what v1 does not do; keep it current when a gap
+closes or opens.
 
 **Production is `deploy/compose.prod.yml`.** Only Caddy publishes ports. A
 one-shot `migrate` service runs migrations as the owner role; `api` starts

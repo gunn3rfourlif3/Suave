@@ -19,7 +19,8 @@
     "migration:run": "npm run typeorm migration:run",
     "migration:revert": "npm run typeorm migration:revert",
     "migration:run:prod": "DATABASE_URL=\"${MIGRATION_DATABASE_URL:-$DATABASE_URL}\" typeorm migration:run -d dist/common/database/data-source.js",
-    "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts"
+    "seed": "ts-node -r tsconfig-paths/register scripts/seed.ts",
+    "onboard": "ts-node -r tsconfig-paths/register src/cli/onboard.ts"
   },
   "dependencies": {
     "@nestjs/bullmq": "^11.0.4",
