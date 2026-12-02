@@ -26,6 +26,6 @@ npm-debug.log*
 # test
 coverage/
 
-# local media in development
-media/
-dev-storage/
+# local media in development (rooted: an unrooted media/ also ignored src/modules/media)
+/media/
+/dev-storage/
